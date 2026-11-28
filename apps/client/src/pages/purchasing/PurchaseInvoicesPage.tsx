@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
+  Package,
 } from 'lucide-react';
 
 const formatDate = (dateStr?: string | null) => {
@@ -105,6 +106,7 @@ export const PurchaseInvoicesPage: React.FC = () => {
   // Invoice Details Modal
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [invoiceDetails, setInvoiceDetails] = useState<any | null>(null);
+  const [invoiceItems, setInvoiceItems] = useState<any[]>([]);
   const [invoicePayments, setInvoicePayments] = useState<any[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
@@ -245,6 +247,7 @@ export const PurchaseInvoicesPage: React.FC = () => {
       const res = await api.get(`/purchasing/invoices/${invoiceId}`);
       if (res.data.success) {
         setInvoiceDetails(res.data.data.invoice);
+        setInvoiceItems(res.data.data.items || []);
         setInvoicePayments(res.data.data.payments);
       }
     } catch (err) {
@@ -1314,8 +1317,8 @@ export const PurchaseInvoicesPage: React.FC = () => {
         isOpen={isDetailsModalOpen}
         onClose={() => setIsDetailsModalOpen(false)}
         title={`Purchase Invoice: ${invoiceDetails?.system_bill_number || ''}`}
-        subtitle={`Supplier bill details, 3-way matching and disbursement records`}
-        maxWidth="2xl"
+        subtitle="Supplier bill details, itemized commodity breakdown and disbursement records"
+        maxWidth="4xl"
       >
         {loadingDetails ? (
           <div className="py-12 text-center text-textSecondary">
@@ -1343,6 +1346,72 @@ export const PurchaseInvoicesPage: React.FC = () => {
                 <span className="font-mono text-emerald-700 block mt-1">
                   {invoiceDetails.grn_number ? `Matched with ${invoiceDetails.grn_number}` : 'Direct Bill'}
                 </span>
+              </div>
+            </div>
+
+            {/* Itemized Line Details Table */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h5 className="font-bold text-navy-800 uppercase text-[11px] flex items-center space-x-1.5">
+                  <Package className="w-3.5 h-3.5 text-primary" />
+                  <span>Itemized Bill Details ({invoiceItems.length} Commodities)</span>
+                </h5>
+                <span className="text-[10px] text-textSecondary font-medium">
+                  {invoiceDetails.grn_number ? `Inward via ${invoiceDetails.grn_number}` : 'Direct Inward'}
+                </span>
+              </div>
+              <div className="border border-borderLine rounded-lg overflow-x-auto max-h-64 overflow-y-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[620px]">
+                  <thead>
+                    <tr className="bg-slate-100 text-[10px] font-bold text-textSecondary uppercase sticky top-0 z-10">
+                      <th className="py-2 px-2.5 text-center w-8">#</th>
+                      <th className="py-2 px-3">Item Description</th>
+                      <th className="py-2 px-3 text-center">Accepted Qty</th>
+                      <th className="py-2 px-3 text-right">Unit Rate (₹)</th>
+                      <th className="py-2 px-3 text-right">Tax (GST %)</th>
+                      <th className="py-2 px-3 text-right">Tax Amt (₹)</th>
+                      <th className="py-2 px-3 text-right">Line Total (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-borderLine">
+                    {invoiceItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-6 text-center text-textSecondary">
+                          <Package className="w-6 h-6 mx-auto text-slate-300 mb-1" />
+                          <div>Direct vendor bill registered without separate line items.</div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">Subtotal: {formatCurrency(invoiceDetails.subtotal)} &bull; Tax: {formatCurrency(invoiceDetails.tax_amount)}</div>
+                        </td>
+                      </tr>
+                    ) : (
+                      invoiceItems.map((itm, idx) => (
+                        <tr key={itm.id || idx} className="hover:bg-slate-50">
+                          <td className="py-2 px-2.5 text-center text-textSecondary">{idx + 1}</td>
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-navy-800">{itm.item_name}</div>
+                            <div className="text-[10px] font-mono text-textSecondary">
+                              [{itm.item_code}] {itm.brand ? `• ${itm.brand}` : ''} {itm.hsn_code ? `• HSN: ${itm.hsn_code}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-2 px-3 text-center font-mono">
+                            {parseFloat(itm.accepted_qty || itm.received_qty || 0)} {itm.unit_code}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono">
+                            {formatCurrency(itm.unit_cost)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono text-textSecondary">
+                            {parseFloat(itm.tax_rate || 0)}%
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono text-textSecondary">
+                            {formatCurrency(itm.line_tax || 0)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-bold font-mono text-navy-800">
+                            {formatCurrency(itm.line_total || itm.line_subtotal || 0)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 

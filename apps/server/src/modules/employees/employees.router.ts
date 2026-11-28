@@ -76,7 +76,14 @@ employeesRouter.get('/', authenticateToken, async (req: Request, res: Response, 
     }
 
     if (category && category !== 'ALL') {
-      whereClauses.push(`e.category = '${(category as string).replace(/'/g, "''")}'`);
+      const cat = (category as string).replace(/'/g, "''");
+      if (cat === 'M Staff' || cat === 'M_STAFF' || cat === 'STAFF') {
+        whereClauses.push(`(e.category IN ('M Staff', 'STAFF', 'M') OR e.grade = 'M')`);
+      } else if (cat === 'NM Staff' || cat === 'NM_STAFF' || cat === 'WORKER') {
+        whereClauses.push(`(e.category IN ('NM Staff', 'WORKER', 'SPECIAL', 'NM') OR e.grade = 'NM')`);
+      } else {
+        whereClauses.push(`e.category = '${cat}'`);
+      }
     }
 
     if (departmentId && departmentId !== 'ALL') {

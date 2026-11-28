@@ -559,12 +559,10 @@ export const EmployeeDirectoryPage: React.FC = () => {
           <div className="text-xl font-extrabold text-navy-900 tabular-nums">
             {summary ? summary.totalMembers.toLocaleString('en-IN') : '692'}
           </div>
-          <div className="text-[10px] text-textSecondary mt-1 flex items-center space-x-1">
-            <span className="text-blue-600 font-semibold">{summary?.workersCount ?? 299} W</span>
+          <div className="text-[10px] text-textSecondary mt-1 flex items-center space-x-1 font-semibold">
+            <span className="text-purple-600">{summary?.staffCount ?? 378} M Staff</span>
             <span>•</span>
-            <span className="text-purple-600 font-semibold">{summary?.staffCount ?? 378} S</span>
-            <span>•</span>
-            <span className="text-amber-600 font-semibold">{summary?.specialCount ?? 15} Sp</span>
+            <span className="text-blue-600">{(summary?.workersCount ?? 299) + (summary?.specialCount ?? 15)} NM Staff</span>
           </div>
         </div>
 
@@ -686,9 +684,8 @@ export const EmployeeDirectoryPage: React.FC = () => {
             className="px-3 py-2 text-xs bg-slate-50 border border-borderLine rounded-lg focus:outline-none font-medium"
           >
             <option value="ALL">All Categories ({summary?.totalMembers ?? 692})</option>
-            <option value="WORKER">Workers ({summary?.workersCount ?? 299})</option>
-            <option value="STAFF">Staff ({summary?.staffCount ?? 378})</option>
-            <option value="SPECIAL">Special Accounts ({summary?.specialCount ?? 15})</option>
+            <option value="STAFF">M Staff ({summary?.staffCount ?? 378})</option>
+            <option value="WORKER">NM Staff ({(summary?.workersCount ?? 299) + (summary?.specialCount ?? 15)})</option>
           </select>
 
           <select
@@ -1092,13 +1089,11 @@ export const EmployeeDirectoryPage: React.FC = () => {
                       {columnVisibility.category && (
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap ${
-                            emp.category === 'STAFF'
+                            emp.category === 'STAFF' || emp.category === 'M_STAFF' || emp.grade === 'M'
                               ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                              : emp.category === 'SPECIAL'
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
                               : 'bg-blue-50 text-blue-700 border border-blue-200'
                           }`}>
-                            {emp.category === 'SPECIAL' ? 'Special' : emp.category || 'Worker'}
+                            {emp.category === 'STAFF' || emp.category === 'M_STAFF' || emp.grade === 'M' ? 'M Staff' : 'NM Staff'}
                           </span>
                         </td>
                       )}
@@ -1351,7 +1346,7 @@ export const EmployeeDirectoryPage: React.FC = () => {
                     <div className="flex items-center space-x-2">
                       <h3 className="font-bold text-base text-navy-900">{selectedQuickMember.first_name} {selectedQuickMember.last_name}</h3>
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-navy-100 text-navy-800 border border-navy-200">
-                        {selectedQuickMember.category === 'STAFF' ? 'Management (M)' : selectedQuickMember.category === 'SPECIAL' ? 'Special / Other' : 'Worker (NM)'}
+                        {selectedQuickMember.category === 'STAFF' || selectedQuickMember.grade === 'M' ? 'M Staff (Management)' : 'NM Staff (Operations)'}
                       </span>
                     </div>
                     <div className="flex items-center space-x-3 text-xs text-textSecondary mt-0.5 font-mono">
@@ -1524,9 +1519,8 @@ export const EmployeeDirectoryPage: React.FC = () => {
                   onChange={(e) => setAddForm({ ...addForm, grade: e.target.value })}
                   className="w-full px-3 py-1.5 text-xs border border-borderLine rounded-lg bg-slate-50 focus:bg-white focus:ring-1 focus:ring-primary focus:outline-none font-medium"
                 >
-                  <option value="M">M - Management</option>
-                  <option value="NM">NM - Non Management</option>
-                  <option value="Other">Other</option>
+                  <option value="M">M Staff (Management)</option>
+                  <option value="NM">NM Staff (Operations)</option>
                 </select>
               </div>
 

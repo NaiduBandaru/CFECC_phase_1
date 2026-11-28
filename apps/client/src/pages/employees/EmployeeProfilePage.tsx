@@ -27,6 +27,7 @@ import {
   Landmark,
   ShoppingCart,
   ShieldCheck,
+  Eye,
 } from 'lucide-react';
 
 const formatCurrency = (val: number | string | undefined | null) => {
@@ -118,6 +119,28 @@ export const EmployeeProfilePage: React.FC = () => {
     documentName: '',
     documentUrl: '#',
   });
+
+  // View Sale Invoice Details Modal
+  const [viewingSale, setViewingSale] = useState<any | null>(null);
+  const [viewingSaleItems, setViewingSaleItems] = useState<any[]>([]);
+  const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
+  const [loadingSale, setLoadingSale] = useState(false);
+
+  const handleOpenSaleModal = async (saleId: number) => {
+    setIsSaleModalOpen(true);
+    setLoadingSale(true);
+    try {
+      const res = await api.get(`/sales/${saleId}`);
+      if (res.data.success) {
+        setViewingSale(res.data.sale);
+        setViewingSaleItems(res.data.items || []);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingSale(false);
+    }
+  };
 
   useEffect(() => {
     if (id) {
@@ -366,11 +389,9 @@ export const EmployeeProfilePage: React.FC = () => {
                 <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
                   isStaff
                     ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                    : isSpecial
-                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
                     : 'bg-blue-100 text-blue-800 border border-blue-200'
                 }`}>
-                  {isSpecial ? 'Special Account' : emp.category}
+                  {isStaff ? 'M Staff' : 'NM Staff'}
                 </span>
               )}
               {emp.hr_no && (
@@ -710,9 +731,9 @@ export const EmployeeProfilePage: React.FC = () => {
                 <div>
                   <span className="text-textSecondary font-medium block">Member Category</span>
                   <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                    isStaff ? 'bg-purple-100 text-purple-800' : isSpecial ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'
+                    isStaff ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
                   }`}>
-                    {isSpecial ? 'Special Institutional Account' : isStaff ? 'Staff (Management)' : 'Worker (Plant Operations)'}
+                    {isStaff ? 'M Staff (Management)' : 'NM Staff (Operations)'}
                   </span>
                 </div>
                 <div>
@@ -922,12 +943,13 @@ export const EmployeeProfilePage: React.FC = () => {
                       <th className="py-2.5 px-4">Items Count</th>
                       <th className="py-2.5 px-4">Payment Tender</th>
                       <th className="py-2.5 px-4 text-right">Total Amount</th>
+                      <th className="py-2.5 px-4 text-center">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-borderLine">
                     {(data.purchases || []).length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-textSecondary">
+                        <td colSpan={6} className="py-6 text-center text-textSecondary">
                           No store purchases recorded yet for this member.
                         </td>
                       </tr>
@@ -944,6 +966,16 @@ export const EmployeeProfilePage: React.FC = () => {
                           </td>
                           <td className="py-2.5 px-4 text-right font-bold text-navy-800 tabular-nums font-mono">
                             {formatCurrency(sale.total_amount)}
+                          </td>
+                          <td className="py-2.5 px-4 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSaleModal(sale.id)}
+                              className="p-1 rounded text-textSecondary hover:text-navy-800 hover:bg-slate-200 transition-colors"
+                              title="View Itemized Bill Details"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -1228,14 +1260,13 @@ export const EmployeeProfilePage: React.FC = () => {
                 value={personalForm.grade}
                 onChange={(e) => {
                   const g = e.target.value;
-                  const cat = g === 'M' ? 'STAFF' : g === 'NM' ? 'WORKER' : 'SPECIAL';
+                  const cat = g === 'M' ? 'STAFF' : 'WORKER';
                   setPersonalForm({ ...personalForm, grade: g, category: cat });
                 }}
                 className="w-full px-3 py-1.5 border border-borderLine rounded-lg bg-slate-50 focus:bg-white focus:outline-none font-medium"
               >
-                <option value="M">M - Management</option>
-                <option value="NM">NM - Non Management</option>
-                <option value="Other">Other</option>
+                <option value="M">M Staff (Management)</option>
+                <option value="NM">NM Staff (Operations)</option>
               </select>
             </div>
 
@@ -1495,6 +1526,124 @@ export const EmployeeProfilePage: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Itemized Sale Invoice Modal */}
+      <Modal
+        isOpen={isSaleModalOpen}
+        onClose={() => setIsSaleModalOpen(false)}
+        title={viewingSale?.invoice_number || 'Store Invoice Breakdown'}
+        subtitle={`Member purchase breakdown for ${emp.first_name} ${emp.last_name}`}
+        maxWidth="4xl"
+      >
+        {loadingSale ? (
+          <div className="py-12 text-center text-textSecondary">
+            <div className="inline-block w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin mb-2" />
+            <div>Loading invoice commodities...</div>
+          </div>
+        ) : viewingSale ? (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-borderLine">
+              <div>
+                <span className="text-[10px] text-textSecondary uppercase font-bold block">Invoice Information</span>
+                <span className="font-mono font-bold text-navy-800 text-sm block mt-0.5">{viewingSale.invoice_number}</span>
+                <span className="text-textSecondary block mt-0.5">Date: {formatISTDateTime(viewingSale.created_at)}</span>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] text-textSecondary uppercase font-bold block">Payment Tender</span>
+                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-primary border border-blue-200 mt-1 uppercase">
+                  {viewingSale.payment_mode ? viewingSale.payment_mode.replace('_', ' ') : 'STORE CREDIT'}
+                </span>
+                <span className="text-[10px] text-textSecondary block mt-1">Billed By: {viewingSale.billed_by_name || 'Store Cashier'}</span>
+              </div>
+            </div>
+
+            {/* Line Items Table */}
+            <div className="border border-borderLine rounded-lg overflow-x-auto max-h-64 overflow-y-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[550px]">
+                <thead>
+                  <tr className="bg-slate-100 text-[10px] font-bold text-textSecondary uppercase sticky top-0 z-10">
+                    <th className="py-2 px-2.5 text-center w-8">#</th>
+                    <th className="py-2 px-3">Item Description</th>
+                    <th className="py-2 px-3 text-center">Qty</th>
+                    <th className="py-2 px-3 text-right">Price (₹)</th>
+                    <th className="py-2 px-3 text-right">GST %</th>
+                    <th className="py-2 px-3 text-right">Tax (₹)</th>
+                    <th className="py-2 px-3 text-right">Line Total (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borderLine">
+                  {viewingSaleItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-textSecondary">
+                        No itemized commodities found for this bill.
+                      </td>
+                    </tr>
+                  ) : (
+                    viewingSaleItems.map((itm, idx) => (
+                      <tr key={itm.id || idx} className="hover:bg-slate-50">
+                        <td className="py-2 px-2.5 text-center text-textSecondary">{idx + 1}</td>
+                        <td className="py-2 px-3">
+                          <div className="font-bold text-navy-800">{itm.item_name}</div>
+                          <div className="text-[10px] font-mono text-textSecondary">
+                            [{itm.item_code}] {itm.brand ? `• ${itm.brand}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-center font-mono">
+                          {parseFloat(itm.quantity)} {itm.unit_code}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">
+                          {formatCurrency(itm.unit_price)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-textSecondary">
+                          {parseFloat(itm.tax_rate)}%
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-textSecondary">
+                          {formatCurrency(itm.tax_amount)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-bold font-mono text-navy-800">
+                          {formatCurrency(itm.total_price)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Bill Summary */}
+            <div className="pt-2 border-t border-borderLine space-y-1 text-right text-xs">
+              <div className="flex justify-between text-textSecondary">
+                <span>Subtotal Amount:</span>
+                <span className="font-mono tabular-nums">{formatCurrency(viewingSale.subtotal)}</span>
+              </div>
+              {parseFloat(viewingSale.discount_amount || '0') > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Meal Coupon / Discount:</span>
+                  <span className="font-mono tabular-nums">-{formatCurrency(viewingSale.discount_amount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-textSecondary">
+                <span>GST Tax:</span>
+                <span className="font-mono tabular-nums">{formatCurrency(viewingSale.tax_amount)}</span>
+              </div>
+              <div className="flex justify-between font-bold text-navy-800 text-sm pt-1 border-t border-borderLine">
+                <span>Total Amount:</span>
+                <span className="font-mono tabular-nums text-primary font-bold">{formatCurrency(viewingSale.total_amount)}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-3 border-t border-borderLine">
+              <button
+                type="button"
+                onClick={() => setIsSaleModalOpen(false)}
+                className="px-4 py-2 font-semibold text-textSecondary hover:text-textPrimary"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

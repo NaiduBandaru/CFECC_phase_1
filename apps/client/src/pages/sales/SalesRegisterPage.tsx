@@ -147,6 +147,123 @@ export const SalesRegisterPage: React.FC = () => {
     setIsCancelModalOpen(true);
   };
 
+  // Direct, robust 80mm thermal receipt printing without modal CSS conflicts
+  const printReceiptDirectly = (sale: any, items: any[]) => {
+    if (!sale) return;
+    const printWindow = window.open('', '_blank', 'width=420,height=600');
+    if (!printWindow) {
+      window.print();
+      return;
+    }
+
+    const itemsHtml = (items || []).map((it: any) => {
+      const name = it.item_name || it.name || 'Item';
+      const qty = parseFloat(it.quantity || 1);
+      const rate = parseFloat(it.unit_price || it.unitPrice || 0);
+      const amt = (qty * rate).toFixed(2);
+      return `
+        <tr>
+          <td style="padding: 2px 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${name}</td>
+          <td style="padding: 2px 0; text-align: center;">${qty}</td>
+          <td style="padding: 2px 0; text-align: right;">${rate.toFixed(2)}</td>
+          <td style="padding: 2px 0; text-align: right; font-weight: bold;">${amt}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const subtotalVal = parseFloat(sale.subtotal || sale.total_amount || 0).toFixed(2);
+    const taxVal = parseFloat(sale.tax_amount || sale.totalTax || 0).toFixed(2);
+    const discountVal = parseFloat(sale.discount_amount || 0);
+    const totalVal = parseFloat(sale.total_amount || 0).toFixed(2);
+
+    const customerName = sale.first_name ? `${sale.first_name} ${sale.last_name}` : sale.customer_name || 'Walk-in Customer';
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Receipt - ${sale.invoice_number}</title>
+          <style>
+            @page { margin: 0; size: 80mm auto; }
+            * { box-sizing: border-box; }
+            body {
+              margin: 0;
+              padding: 5mm 4mm;
+              font-family: 'Courier New', Courier, monospace;
+              font-size: 11px;
+              line-height: 1.3;
+              color: #000;
+              background: #fff;
+              width: 72mm;
+            }
+            .text-center { text-align: center; }
+            .text-right { text-align: right; }
+            .font-bold { font-weight: bold; }
+            .dashed-border { border-top: 1px dashed #000; border-bottom: 1px dashed #000; }
+            .dashed-top { border-top: 1px dashed #000; }
+            .dashed-bottom { border-bottom: 1px dashed #000; }
+            .my-1 { margin: 4px 0; }
+            .py-1 { padding: 4px 0; }
+            .flex-row { display: flex; justify-content: space-between; }
+            table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 10px; }
+            th { border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 3px 0; text-align: left; }
+          </style>
+        </head>
+        <body>
+          <div class="text-center">
+            <div class="font-bold" style="font-size: 13px;">${STORE_INFO.name}</div>
+            <div style="font-size: 10px;">${STORE_INFO.regdAndLocation}</div>
+            <div style="font-size: 10px; font-weight: bold;">GSTIN: ${STORE_INFO.gstin}</div>
+            <div class="dashed-bottom my-1"></div>
+          </div>
+          <div style="font-size: 10px; margin: 4px 0;">
+            <div><strong>Bill No :</strong> ${sale.invoice_number}</div>
+            <div><strong>Date    :</strong> ${formatISTDateTime(sale.created_at || new Date())}</div>
+            <div><strong>Customer:</strong> ${customerName}</div>
+            <div><strong>Tender  :</strong> ${sale.payment_mode === 'EMPLOYEE_CREDIT' ? 'Monthly Credit' : sale.payment_mode}</div>
+            <div><strong>Cashier :</strong> ${sale.billed_by_name || 'Store Cashier'}</div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 48%;">Item</th>
+                <th style="width: 14%; text-align: center;">Qty</th>
+                <th style="width: 18%; text-align: right;">Rate</th>
+                <th style="width: 20%; text-align: right;">Amt</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsHtml}
+            </tbody>
+          </table>
+          <div class="dashed-top dashed-bottom py-1 my-1" style="font-size: 10.5px;">
+            <div class="flex-row"><span>Subtotal:</span><span>₹${subtotalVal}</span></div>
+            ${parseFloat(taxVal) > 0 ? `<div class="flex-row"><span>Taxes (GST):</span><span>₹${taxVal}</span></div>` : ''}
+            ${discountVal > 0 ? `<div class="flex-row font-bold"><span>Meal Coupon/Disc:</span><span>-₹${discountVal.toFixed(2)}</span></div>` : ''}
+            <div class="flex-row font-bold" style="font-size: 12px; margin-top: 3px;">
+              <span>NET TOTAL:</span>
+              <span>₹${totalVal}</span>
+            </div>
+          </div>
+          <div class="text-center" style="margin-top: 6px; font-size: 9px;">
+            <div>*** THANK YOU - VISIT AGAIN ***</div>
+            <div>CFECC Consumer Co-operative Society</div>
+          </div>
+        </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 250);
+  };
+
   const handleCancelInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSale) return;
@@ -582,7 +699,7 @@ export const SalesRegisterPage: React.FC = () => {
         onClose={() => setIsInvoiceModalOpen(false)}
         title={selectedSale?.invoice_number || 'Tax Invoice & Receipt'}
         subtitle={`${STORE_INFO.name} (${STORE_INFO.regdNo})`}
-        maxWidth="2xl"
+        maxWidth="4xl"
       >
         {loadingInvoice ? (
           <div className="py-12 text-center text-textSecondary">
@@ -784,8 +901,8 @@ export const SalesRegisterPage: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-navy-800 hover:bg-navy-900 text-white font-semibold text-xs transition-colors shadow-subtle"
+                  onClick={() => printReceiptDirectly(selectedSale, saleItems)}
+                  className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-navy-800 hover:bg-navy-900 text-white font-semibold text-xs transition-colors shadow-subtle active:scale-95"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print Receipt</span>

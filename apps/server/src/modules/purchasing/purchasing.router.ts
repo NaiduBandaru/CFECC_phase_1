@@ -717,6 +717,44 @@ purchasingRouter.get('/invoices/:id', authenticateToken, async (req: Request, re
       return res.status(404).json({ success: false, message: 'Purchase invoice not found' });
     }
 
+    const inv = invoiceRes.rows[0];
+    let itemsRows: any[] = [];
+    if (inv.grn_id) {
+      try {
+        const itemsRes = await executeRawSql(`
+          SELECT 
+            gri.id,
+            gri.item_id,
+            i.item_code,
+            i.name as item_name,
+            i.brand,
+            i.hsn_code,
+            COALESCE(u.code, 'PCS') as unit_code,
+            gri.received_qty,
+            gri.accepted_qty,
+            gri.rejected_qty,
+            gri.unit_cost,
+            COALESCE(poi.tax_rate, i.tax_rate, 0) as tax_rate,
+            COALESCE(poi.cgst_rate, 0) as cgst_rate,
+            COALESCE(poi.sgst_rate, 0) as sgst_rate,
+            COALESCE(poi.igst_rate, 0) as igst_rate,
+            ROUND(gri.accepted_qty * gri.unit_cost, 2) as line_subtotal,
+            ROUND(gri.accepted_qty * gri.unit_cost * (COALESCE(poi.tax_rate, i.tax_rate, 0) / 100), 2) as line_tax,
+            ROUND(gri.accepted_qty * gri.unit_cost * (1 + COALESCE(poi.tax_rate, i.tax_rate, 0) / 100), 2) as line_total
+          FROM goods_receipt_items gri
+          JOIN goods_receipts gr ON gri.grn_id = gr.id
+          JOIN items i ON gri.item_id = i.id
+          LEFT JOIN units u ON i.unit_id = u.id
+          LEFT JOIN purchase_order_items poi ON poi.po_id = gr.po_id AND poi.item_id = gri.item_id
+          WHERE gri.grn_id = ${inv.grn_id}
+          ORDER BY i.item_code ASC;
+        `);
+        itemsRows = itemsRes.rows;
+      } catch (e) {
+        console.error('Error fetching invoice items:', e);
+      }
+    }
+
     const paymentsRes = await executeRawSql(`
       SELECT vp.*, u.full_name as recorded_by_name
       FROM vendor_payments vp
@@ -729,6 +767,7 @@ purchasingRouter.get('/invoices/:id', authenticateToken, async (req: Request, re
       success: true,
       data: {
         invoice: invoiceRes.rows[0],
+        items: itemsRows,
         payments: paymentsRes.rows,
       },
     });
