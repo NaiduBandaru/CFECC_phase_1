@@ -12,6 +12,7 @@ export interface AuthenticatedUser {
   roleCode: string;
   roleName: string;
   employeeId?: number | null;
+  sessionId?: string;
 }
 
 declare global {
@@ -22,7 +23,7 @@ declare global {
   }
 }
 
-export function authenticateToken(req: Request, res: Response, next: NextFunction) {
+export async function authenticateToken(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
@@ -32,6 +33,37 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
 
   try {
     const decoded = jwt.verify(token, config.jwtSecret) as AuthenticatedUser;
+
+    // Verify user active status & single active session in DB
+    const result = await executeRawSql(`
+      SELECT is_active, current_session_id
+      FROM users
+      WHERE id = $1
+      LIMIT 1;
+    `, [decoded.id]);
+
+    if (!result.rows || result.rows.length === 0) {
+      return res.status(401).json({ success: false, message: 'User account not found.' });
+    }
+
+    const userRow = result.rows[0];
+    if (!userRow.is_active) {
+      return res.status(401).json({
+        success: false,
+        code: 'ACCOUNT_DEACTIVATED',
+        message: 'Your account has been deactivated. Please contact administration.',
+      });
+    }
+
+    // If another device/session logged in after this token was issued
+    if (decoded.sessionId && userRow.current_session_id && decoded.sessionId !== userRow.current_session_id) {
+      return res.status(401).json({
+        success: false,
+        code: 'CONCURRENT_LOGIN_DETECTED',
+        message: 'Another system or browser logged into your account. You have been logged out. Please log in again.',
+      });
+    }
+
     req.user = decoded;
     next();
   } catch (err: any) {

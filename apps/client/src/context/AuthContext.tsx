@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types/index.js';
+import { api } from '../lib/api.js';
 
 interface AuthContextType {
   user: User | null;
@@ -40,12 +41,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    // Notify server to clear session asynchronously
+    api.post('/auth/logout').catch(() => {});
     localStorage.removeItem('cfecc_token');
     localStorage.removeItem('cfecc_user');
     setToken(null);
     setUser(null);
     window.location.href = '/login';
   };
+
+  // Real-time concurrent login heartbeat detection
+  useEffect(() => {
+    if (!token || !user) return;
+
+    let isMounted = true;
+    const checkSession = async () => {
+      try {
+        await api.get('/auth/session-check');
+      } catch (err: any) {
+        // If 401 occurs, api response interceptor will handle clearing state & redirecting
+        if (err.response?.status === 401 && isMounted) {
+          setToken(null);
+          setUser(null);
+        }
+      }
+    };
+
+    // Heartbeat check every 15 seconds
+    const interval = setInterval(checkSession, 15000);
+
+    // Fast check on window focus when user switches back to this tab/window
+    window.addEventListener('focus', checkSession);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', checkSession);
+    };
+  }, [token, user]);
 
   return (
     <AuthContext.Provider

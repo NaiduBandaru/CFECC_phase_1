@@ -805,6 +805,9 @@ async function ensureTablesCreated() {
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS item_code TEXT;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS batch_number INTEGER DEFAULT 1;
 
+    -- User single-session tracking (auto-logout previous session on concurrent login)
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS current_session_id TEXT;
+
     -- Vendors optional phone & category
     ALTER TABLE vendors ALTER COLUMN phone DROP NOT NULL;
     ALTER TABLE vendors ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Provisions & Groceries';

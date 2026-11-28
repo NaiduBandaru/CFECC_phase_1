@@ -34,9 +34,20 @@ api.interceptors.response.use(
     }
 
     if (error.response?.status === 401 && !window.location.pathname.includes('/login')) {
+      const isConcurrent = error.response?.data?.code === 'CONCURRENT_LOGIN_DETECTED';
       localStorage.removeItem('cfecc_token');
       localStorage.removeItem('cfecc_user');
-      window.location.href = '/login';
+
+      if (isConcurrent) {
+        localStorage.setItem(
+          'cfecc_logout_notice',
+          error.response?.data?.message ||
+            'Another system or browser logged into your account. You have been logged out. Please log in again.'
+        );
+        window.location.href = '/login?reason=concurrent_login';
+      } else {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }

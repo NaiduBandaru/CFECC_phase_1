@@ -32,6 +32,7 @@ export const users = pgTable('users', {
   fullName: text('full_name').notNull(),
   roleId: integer('role_id').notNull().references(() => roles.id),
   isActive: boolean('is_active').default(true).notNull(),
+  currentSessionId: text('current_session_id'),
   lastLoginAt: timestamp('last_login_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

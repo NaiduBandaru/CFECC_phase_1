@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -145,8 +146,11 @@ authRouter.post('/login', async (req: Request, res: Response, next) => {
     // 5. Successful Login: Clear Rate Limiting Records
     clearRateLimit(rateLimitKey);
 
-    // Update last login timestamp safely
-    await executeRawSql(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [user.id]);
+    // Generate unique session identifier to enforce single active session across systems
+    const sessionId = crypto.randomUUID();
+
+    // Update last login timestamp and current session ID atomically
+    await executeRawSql(`UPDATE users SET current_session_id = $1, last_login_at = NOW() WHERE id = $2`, [sessionId, user.id]);
 
     const tokenPayload = {
       id: user.id,
@@ -157,6 +161,7 @@ authRouter.post('/login', async (req: Request, res: Response, next) => {
       roleCode: user.role_code,
       roleName: user.role_name,
       employeeId: user.employee_id,
+      sessionId,
     };
 
     const token = jwt.sign(tokenPayload, config.jwtSecret, { expiresIn: '24h' });
@@ -201,6 +206,36 @@ authRouter.get('/me', authenticateToken, async (req: Request, res: Response, nex
     });
   } catch (err) {
     next(err);
+  }
+});
+
+// Lightweight heartbeat check to detect concurrent logins in real-time
+authRouter.get('/session-check', authenticateToken, (req: Request, res: Response) => {
+  return res.json({
+    success: true,
+    active: true,
+    user: {
+      id: req.user?.id,
+      username: req.user?.username,
+    },
+  });
+});
+
+// Safe explicit logout clearing the active session
+authRouter.post('/logout', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    if (req.user?.id) {
+      await executeRawSql(`UPDATE users SET current_session_id = NULL WHERE id = $1`, [req.user.id]);
+      await logAudit({
+        userId: req.user.id,
+        action: 'LOGOUT',
+        entity: 'USER',
+        entityId: req.user.id,
+      });
+    }
+    return res.json({ success: true, message: 'Logged out successfully' });
+  } catch {
+    return res.json({ success: true });
   }
 });
 

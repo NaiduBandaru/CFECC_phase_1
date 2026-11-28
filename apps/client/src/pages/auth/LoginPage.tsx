@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../lib/api.js';
 import { STORE_INFO } from '../../config/store.js';
@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   ShieldCheck,
   Building2,
@@ -35,6 +36,20 @@ export const LoginPage: React.FC = () => {
   const [isCapsLock, setIsCapsLock] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  const [searchParams] = useSearchParams();
+  const [concurrentNotice, setConcurrentNotice] = useState<string | null>(() => {
+    try {
+      const stored = localStorage.getItem('cfecc_logout_notice');
+      if (stored) return stored;
+      if (searchParams.get('reason') === 'concurrent_login') {
+        return 'Another system or browser logged into your account. You have been logged out. Please log in again to continue.';
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
 
   const { login, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
@@ -66,6 +81,9 @@ export const LoginPage: React.FC = () => {
     try {
       const res = await api.post('/auth/login', { username: cleanUsername, password });
       if (res.data.success) {
+        localStorage.removeItem('cfecc_logout_notice');
+        setConcurrentNotice(null);
+
         if (rememberMe) {
           localStorage.setItem('cfecc_remember_username', cleanUsername);
         } else {
@@ -120,6 +138,21 @@ export const LoginPage: React.FC = () => {
             <span>256-Bit TLS Encrypted &bull; Audit Monitored</span>
           </div>
         </div>
+
+        {/* Concurrent Login Notice */}
+        {concurrentNotice && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border-2 border-amber-500/40 flex items-start space-x-3 text-amber-950 animate-fadeIn">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-black uppercase tracking-wider text-amber-800">
+                Session Terminated
+              </p>
+              <p className="text-xs font-semibold text-amber-900 leading-snug">
+                {concurrentNotice}
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Error Alert */}
         {error && (
