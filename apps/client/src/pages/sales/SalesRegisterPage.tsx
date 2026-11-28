@@ -842,6 +842,7 @@ export const SalesRegisterPage: React.FC = () => {
               ) : (
                 sales.map((sale: any) => {
                   const isCredit = sale.payment_mode === 'EMPLOYEE_CREDIT';
+                  const policy = getReturnEligibility(sale.created_at, sale.payment_status);
                   return (
                     <tr key={sale.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-navy-800">{sale.invoice_number}</td>
@@ -904,31 +905,17 @@ export const SalesRegisterPage: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-4 text-center">
-                        <StatusBadge status={sale.payment_status} />
-                        {(() => {
-                          const policy = getReturnEligibility(sale.created_at, sale.payment_status);
-                          if (policy.status === 'ELIGIBLE') {
-                            return (
-                              <span
-                                className="inline-block text-[9px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 mt-1"
-                                title="Eligible for product return under 14-day store policy"
-                              >
-                                14d: {policy.remainingDays}d left
-                              </span>
-                            );
-                          }
-                          if (policy.status === 'EXPIRED') {
-                            return (
-                              <span
-                                className="inline-block text-[9px] text-slate-400 mt-1"
-                                title="14-day store return policy expired"
-                              >
-                                &gt;14d Expired
-                              </span>
-                            );
-                          }
-                          return null;
-                        })()}
+                        <div className="flex flex-col items-center justify-center space-y-1">
+                          <StatusBadge status={sale.payment_status} />
+                          {policy.status === 'ELIGIBLE' && (
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs whitespace-nowrap"
+                              title="Eligible for return within 14-day policy window"
+                            >
+                              14d: {policy.remainingDays}d left
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-4 text-center">
@@ -938,16 +925,16 @@ export const SalesRegisterPage: React.FC = () => {
                             className="p-1.5 rounded text-textSecondary hover:text-navy-800 hover:bg-slate-100 transition-colors"
                             title="View & Print Official Receipt"
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            <Eye className="w-4 h-4" />
                           </button>
 
-                          {sale.payment_status !== 'CANCELLED' && sale.payment_status !== 'RETURNED' && (
+                          {policy.status === 'ELIGIBLE' && (
                             <button
                               onClick={() => openReturnModal(sale)}
                               className="p-1.5 rounded text-amber-600 hover:text-amber-800 hover:bg-amber-50 transition-colors"
-                              title="Claim 14-Day Product Return / Refund"
+                              title={`Claim 14-Day Product Return / Refund (${policy.remainingDays} days remaining)`}
                             >
-                              <RotateCcw className="w-3.5 h-3.5" />
+                              <RotateCcw className="w-4 h-4" />
                             </button>
                           )}
                         </div>
