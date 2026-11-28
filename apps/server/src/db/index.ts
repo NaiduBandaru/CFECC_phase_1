@@ -581,7 +581,22 @@ async function ensureTablesCreated() {
       refund_amount NUMERIC(12, 2) NOT NULL,
       refund_method TEXT NOT NULL DEFAULT 'CREDIT_ADJUSTMENT',
       reason TEXT NOT NULL,
+      reason_category TEXT NOT NULL DEFAULT 'OTHER',
+      days_since_purchase INTEGER DEFAULT 0,
       created_by INTEGER,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS sale_return_items (
+      id SERIAL PRIMARY KEY,
+      return_id INTEGER NOT NULL REFERENCES sale_returns(id) ON DELETE CASCADE,
+      item_id INTEGER NOT NULL REFERENCES items(id),
+      quantity NUMERIC(10, 3) NOT NULL,
+      unit_price NUMERIC(12, 2) NOT NULL,
+      tax_rate NUMERIC(5, 2) NOT NULL DEFAULT 0.00,
+      tax_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      refund_amount NUMERIC(12, 2) NOT NULL,
+      reason_category TEXT DEFAULT 'OTHER',
       created_at TIMESTAMP NOT NULL DEFAULT NOW()
     );
 
@@ -793,6 +808,10 @@ async function ensureTablesCreated() {
     -- Vendors optional phone & category
     ALTER TABLE vendors ALTER COLUMN phone DROP NOT NULL;
     ALTER TABLE vendors ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'Provisions & Groceries';
+
+    -- Sales Returns & 14-Day Product Return Claim Enhancements
+    ALTER TABLE sale_returns ADD COLUMN IF NOT EXISTS reason_category TEXT DEFAULT 'OTHER';
+    ALTER TABLE sale_returns ADD COLUMN IF NOT EXISTS days_since_purchase INTEGER DEFAULT 0;
 
     -- Goods Receipt items expiry date tracking & safe schema alignment
     ALTER TABLE goods_receipt_items ADD COLUMN IF NOT EXISTS expiry_date DATE;

@@ -69,7 +69,22 @@ export const saleReturns = pgTable('sale_returns', {
   refundAmount: numeric('refund_amount', { precision: 12, scale: 2 }).notNull(),
   refundMethod: text('refund_method').default('CREDIT_ADJUSTMENT').notNull(), // 'CREDIT_ADJUSTMENT', 'CASH', 'UPI'
   reason: text('reason').notNull(),
+  reasonCategory: text('reason_category').default('OTHER'),
+  daysSincePurchase: integer('days_since_purchase').default(0),
   createdBy: integer('created_by'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const saleReturnItems = pgTable('sale_return_items', {
+  id: serial('id').primaryKey(),
+  returnId: integer('return_id').notNull().references(() => saleReturns.id),
+  itemId: integer('item_id').notNull().references(() => items.id),
+  quantity: numeric('quantity', { precision: 10, scale: 3 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 12, scale: 2 }).notNull(),
+  taxRate: numeric('tax_rate', { precision: 5, scale: 2 }).default('0.00').notNull(),
+  taxAmount: numeric('tax_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
+  refundAmount: numeric('refund_amount', { precision: 12, scale: 2 }).notNull(),
+  reasonCategory: text('reason_category').default('OTHER'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

@@ -28,6 +28,7 @@ import {
   ShoppingCart,
   ShieldCheck,
   Eye,
+  RotateCcw,
 } from 'lucide-react';
 
 const formatCurrency = (val: number | string | undefined | null) => {
@@ -1633,7 +1634,34 @@ export const EmployeeProfilePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-borderLine">
+            <div className="flex justify-between items-center pt-3 border-t border-borderLine">
+              <div>
+                {(() => {
+                  const saleDate = new Date(viewingSale.created_at);
+                  const diffDays = Math.floor((Date.now() - saleDate.getTime()) / (1000 * 60 * 60 * 24));
+                  if (diffDays <= 14 && viewingSale.payment_status !== 'CANCELLED' && viewingSale.payment_status !== 'RETURNED') {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsSaleModalOpen(false);
+                          navigate('/sales');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-semibold text-xs flex items-center space-x-1"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Eligible for 14-Day Return ({14 - diffDays}d left) &bull; Claim in Sales</span>
+                      </button>
+                    );
+                  }
+                  return (
+                    <span className="text-[11px] text-textSecondary">
+                      14-Day Return Policy: {diffDays > 14 ? 'Window Expired (>14d)' : 'Processed'}
+                    </span>
+                  );
+                })()}
+              </div>
+
               <button
                 type="button"
                 onClick={() => setIsSaleModalOpen(false)}

@@ -13,13 +13,16 @@
     width: 6px;
     height: 6px;
   }
+
   ::-webkit-scrollbar-track {
     background: #F1F5F9;
   }
+
   ::-webkit-scrollbar-thumb {
     background: #CBD5E1;
     border-radius: 3px;
   }
+
   ::-webkit-scrollbar-thumb:hover {
     background: #94A3B8;
   }
@@ -34,12 +37,16 @@
   body {
     background: transparent !important;
   }
+
   body * {
     visibility: hidden;
   }
-  #printable-receipt, #printable-receipt * {
+
+  #printable-receipt,
+  #printable-receipt * {
     visibility: visible !important;
   }
+
   #printable-receipt {
     display: block !important;
     position: fixed !important;
@@ -55,14 +62,18 @@
     background: #fff !important;
     z-index: 999999 !important;
   }
+
   #printable-receipt.thermal-58mm {
     width: 58mm !important;
     font-size: 10px;
     padding: 2mm 3mm !important;
   }
-  #printable-barcodes, #printable-barcodes * {
+
+  #printable-barcodes,
+  #printable-barcodes * {
     visibility: visible;
   }
+
   #printable-barcodes {
     position: absolute;
     left: 0;
@@ -72,9 +83,12 @@
     padding: 8mm;
     background: #fff;
   }
-  #printable-grn-slip, #printable-grn-slip * {
+
+  #printable-grn-slip,
+  #printable-grn-slip * {
     visibility: visible;
   }
+
   #printable-grn-slip {
     position: absolute;
     left: 0;
@@ -84,12 +98,12 @@
     padding: 10mm;
     background: #fff;
   }
+
   @page {
     margin: 0;
   }
+
   .no-print {
     display: none !important;
   }
 }
-
-

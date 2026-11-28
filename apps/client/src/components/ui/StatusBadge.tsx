@@ -13,10 +13,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, variant }) => 
     if (['ACTIVE', 'COMPLETED', 'PAID', 'APPROVED', 'FINALIZED', 'DELIVERED', 'RECEIVED', 'SENT', 'RECOVERED'].includes(s)) {
       return 'success';
     }
-    if (['PENDING', 'DRAFT', 'PARTIAL', 'PARTIALLY_PAID', 'ON_LEAVE', 'CALCULATED', 'UNPAID'].includes(s)) {
+    if (['PENDING', 'DRAFT', 'PARTIAL', 'PARTIALLY_PAID', 'PARTIALLY_RETURNED', 'ON_LEAVE', 'CALCULATED', 'UNPAID'].includes(s)) {
       return 'warning';
     }
-    if (['INACTIVE', 'SUSPENDED', 'RESIGNED', 'CANCELLED', 'REJECTED', 'FAILED', 'LOW_STOCK'].includes(s)) {
+    if (['INACTIVE', 'SUSPENDED', 'RESIGNED', 'CANCELLED', 'RETURNED', 'REFUNDED', 'REJECTED', 'FAILED', 'LOW_STOCK'].includes(s)) {
       return 'danger';
     }
     return 'neutral';

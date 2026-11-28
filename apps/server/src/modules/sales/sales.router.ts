@@ -132,7 +132,70 @@ salesRouter.get('/', authenticateToken, async (req: Request, res: Response, next
   }
 });
 
-// 2. Single Sale Invoice Details
+// 2. List All Sales Returns & Claims
+salesRouter.get('/returns/list', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const { page = '1', limit = '20', search = '' } = req.query;
+    const pageNum = parseInt(page as string, 10) || 1;
+    const limitNum = parseInt(limit as string, 10) || 20;
+    const offset = (pageNum - 1) * limitNum;
+
+    let whereClause = '1=1';
+    if (search) {
+      const q = (search as string).replace(/'/g, "''").toLowerCase().trim();
+      whereClause += ` AND (
+        LOWER(sr.return_number) LIKE '%${q}%' OR
+        LOWER(s.invoice_number) LIKE '%${q}%' OR
+        LOWER(COALESCE(e.first_name, '')) LIKE '%${q}%' OR
+        LOWER(COALESCE(e.last_name, '')) LIKE '%${q}%' OR
+        LOWER(COALESCE(e.cs_no, '')) LIKE '%${q}%' OR
+        LOWER(COALESCE(s.customer_name, '')) LIKE '%${q}%' OR
+        LOWER(COALESCE(sr.reason, '')) LIKE '%${q}%'
+      )`;
+    }
+
+    const countRes = await executeRawSql(`
+      SELECT COUNT(*) as total 
+      FROM sale_returns sr
+      JOIN sales s ON sr.sale_id = s.id
+      LEFT JOIN employees e ON s.employee_id = e.id
+      WHERE ${whereClause}
+    `);
+    const total = parseInt(countRes.rows[0]?.total || '0', 10);
+
+    const returnsRes = await executeRawSql(`
+      SELECT 
+        sr.*,
+        s.invoice_number, s.created_at as purchase_date, s.payment_mode,
+        e.employee_code, e.first_name, e.last_name, e.cs_no, e.mobile as employee_mobile,
+        s.customer_name, s.customer_mobile,
+        u.full_name as processed_by_name,
+        (SELECT COUNT(*) FROM sale_return_items WHERE return_id = sr.id) as items_count
+      FROM sale_returns sr
+      JOIN sales s ON sr.sale_id = s.id
+      LEFT JOIN employees e ON s.employee_id = e.id
+      LEFT JOIN users u ON sr.created_by = u.id
+      WHERE ${whereClause}
+      ORDER BY sr.return_date DESC
+      LIMIT ${limitNum} OFFSET ${offset};
+    `);
+
+    return res.json({
+      success: true,
+      data: returnsRes.rows,
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total,
+        totalPages: Math.ceil(total / limitNum),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 3. Single Sale Invoice Details
 salesRouter.get('/:id', authenticateToken, async (req: Request, res: Response, next) => {
   try {
     const saleId = parseInt(req.params.id as string, 10);
@@ -156,6 +219,8 @@ salesRouter.get('/:id', authenticateToken, async (req: Request, res: Response, n
       return res.status(404).json({ success: false, message: 'Sale invoice not found' });
     }
 
+    const sale = saleResult.rows[0];
+
     const itemsResult = await executeRawSql(`
       SELECT 
         si.*,
@@ -176,11 +241,316 @@ salesRouter.get('/:id', authenticateToken, async (req: Request, res: Response, n
       ORDER BY sr.created_at DESC;
     `);
 
+    // Fetch items for each return
+    const returnIds = returnsResult.rows.map((r: any) => r.id);
+    let returnItemsMap: Record<number, any[]> = {};
+    if (returnIds.length > 0) {
+      try {
+        const sriRes = await executeRawSql(`
+          SELECT sri.*, i.name as item_name, i.item_code, i.brand, u.code as unit_code
+          FROM sale_return_items sri
+          JOIN items i ON sri.item_id = i.id
+          LEFT JOIN units u ON i.unit_id = u.id
+          WHERE sri.return_id IN (${returnIds.join(',')})
+        `);
+        for (const item of sriRes.rows) {
+          if (!returnItemsMap[item.return_id]) returnItemsMap[item.return_id] = [];
+          returnItemsMap[item.return_id].push(item);
+        }
+      } catch {
+        // Table might be freshly created
+      }
+    }
+
+    const returnsWithItems = returnsResult.rows.map((r: any) => ({
+      ...r,
+      items: returnItemsMap[r.id] || [],
+    }));
+
+    // 14-Day Return Policy Status Calculation
+    const saleDate = new Date(sale.created_at);
+    const now = new Date();
+    const daysSincePurchase = Math.floor((now.getTime() - saleDate.getTime()) / (1000 * 60 * 60 * 24));
+    const isReturnEligible = daysSincePurchase <= 14 &&
+      sale.payment_status !== 'CANCELLED' &&
+      sale.payment_status !== 'RETURNED';
+
     return res.json({
       success: true,
-      sale: saleResult.rows[0],
+      sale,
       items: itemsResult.rows,
-      returns: returnsResult.rows,
+      returns: returnsWithItems,
+      returnPolicy: {
+        daysSincePurchase,
+        maxAllowedDays: 14,
+        isEligible: isReturnEligible,
+        policyMessage: isReturnEligible
+          ? `Eligible for return (${14 - daysSincePurchase} days remaining in 14-day window)`
+          : `Return window expired (${daysSincePurchase} days since purchase; policy limit is 14 days)`,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 4. Process Sales Return & Claim (Enforces 14-day policy & categorized reasons)
+salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'STORE_MANAGER', 'SALES_CASHIER'), async (req: Request, res: Response, next) => {
+  try {
+    const saleId = parseInt(req.params.id as string, 10);
+    const {
+      reasonCategory = 'OTHER',
+      reasonDetails = '',
+      items = [], // Array of { itemId: number, quantity: number, reasonCategory?: string }
+      forceOverride = false, // Manager override flag
+    } = req.body;
+
+    const saleRes = await executeRawSql(`SELECT * FROM sales WHERE id = ${saleId}`);
+    if (!saleRes.rows || saleRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Sale invoice not found' });
+    }
+
+    const sale = saleRes.rows[0];
+    if (sale.payment_status === 'CANCELLED' || sale.payment_status === 'RETURNED') {
+      return res.status(400).json({ success: false, message: 'This invoice has already been fully cancelled or returned.' });
+    }
+
+    // 14-Day Store Return Policy Enforcement
+    const saleDate = new Date(sale.created_at);
+    const now = new Date();
+    const daysSincePurchase = Math.floor((now.getTime() - saleDate.getTime()) / (1000 * 60 * 60 * 24));
+
+    if (daysSincePurchase > 14 && !forceOverride) {
+      return res.status(400).json({
+        success: false,
+        message: `Return Claim Rejected: Store policy strictly limits returns to within 14 days of purchase. This invoice was billed ${daysSincePurchase} days ago on ${saleDate.toLocaleDateString('en-IN')}.`,
+        daysSincePurchase,
+        policyLimitDays: 14,
+      });
+    }
+
+    const saleItemsRes = await executeRawSql(`
+      SELECT si.*, i.name as item_name, i.item_code
+      FROM sale_items si
+      JOIN items i ON si.item_id = i.id
+      WHERE si.sale_id = ${saleId}
+    `);
+    const allSaleItems = saleItemsRes.rows;
+
+    // Check previously returned items for this sale
+    let returnedQtyMap: Record<number, number> = {};
+    try {
+      const prevReturnsRes = await executeRawSql(`
+        SELECT sri.item_id, SUM(sri.quantity) as returned_qty
+        FROM sale_return_items sri
+        JOIN sale_returns sr ON sri.return_id = sr.id
+        WHERE sr.sale_id = ${saleId}
+        GROUP BY sri.item_id
+      `);
+      for (const r of prevReturnsRes.rows) {
+        returnedQtyMap[r.item_id] = parseFloat(r.returned_qty);
+      }
+    } catch {
+      // Table might be freshly created
+    }
+
+    // Determine return lines
+    let returnLines: Array<{
+      itemId: number;
+      quantity: number;
+      unitPrice: number;
+      taxRate: number;
+      taxAmount: number;
+      refundAmount: number;
+      reasonCategory: string;
+      itemName: string;
+      itemCode: string;
+    }> = [];
+
+    if (!items || items.length === 0) {
+      // Full invoice return
+      for (const itm of allSaleItems) {
+        const origQty = parseFloat(itm.quantity);
+        const alreadyReturned = returnedQtyMap[itm.item_id] || 0;
+        const availableQty = Math.max(0, origQty - alreadyReturned);
+        if (availableQty > 0) {
+          const unitPrice = parseFloat(itm.unit_price);
+          const taxRate = parseFloat(itm.tax_rate || '0');
+          const lineTax = (parseFloat(itm.tax_amount) / origQty) * availableQty;
+          const lineRefund = availableQty * unitPrice + lineTax;
+          returnLines.push({
+            itemId: itm.item_id,
+            quantity: availableQty,
+            unitPrice,
+            taxRate,
+            taxAmount: lineTax,
+            refundAmount: lineRefund,
+            reasonCategory,
+            itemName: itm.item_name,
+            itemCode: itm.item_code,
+          });
+        }
+      }
+    } else {
+      // Partial / specific items return
+      for (const reqItm of items) {
+        const matchingSaleItem = allSaleItems.find((s: any) => s.item_id === reqItm.itemId);
+        if (!matchingSaleItem) {
+          return res.status(400).json({ success: false, message: `Item ID ${reqItm.itemId} was not in this invoice.` });
+        }
+        const origQty = parseFloat(matchingSaleItem.quantity);
+        const alreadyReturned = returnedQtyMap[reqItm.itemId] || 0;
+        const maxReturnable = Math.max(0, origQty - alreadyReturned);
+        const reqQty = parseFloat(reqItm.quantity);
+
+        if (reqQty <= 0) continue;
+        if (reqQty > maxReturnable) {
+          return res.status(400).json({
+            success: false,
+            message: `Cannot return ${reqQty} units of ${matchingSaleItem.item_name}. Only ${maxReturnable} units are eligible for return.`,
+          });
+        }
+
+        const unitPrice = parseFloat(matchingSaleItem.unit_price);
+        const taxRate = parseFloat(matchingSaleItem.tax_rate || '0');
+        const lineTax = (parseFloat(matchingSaleItem.tax_amount) / origQty) * reqQty;
+        const lineRefund = reqQty * unitPrice + lineTax;
+        returnLines.push({
+          itemId: reqItm.itemId,
+          quantity: reqQty,
+          unitPrice,
+          taxRate,
+          taxAmount: lineTax,
+          refundAmount: lineRefund,
+          reasonCategory: reqItm.reasonCategory || reasonCategory,
+          itemName: matchingSaleItem.item_name,
+          itemCode: matchingSaleItem.item_code,
+        });
+      }
+    }
+
+    if (returnLines.length === 0) {
+      return res.status(400).json({ success: false, message: 'No eligible items to return on this invoice.' });
+    }
+
+    const totalRefundAmount = returnLines.reduce((acc, l) => acc + l.refundAmount, 0);
+
+    // 1. Generate Return Note Number
+    const countRes = await executeRawSql(`SELECT COUNT(*) as count FROM sale_returns`);
+    const nextNum = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
+    const returnNumber = `RET-2026-${String(nextNum).padStart(4, '0')}`;
+
+    const combinedReason = reasonDetails ? `[${reasonCategory}] ${reasonDetails}` : reasonCategory;
+
+    // 2. Insert into sale_returns
+    const insertReturnRes = await executeRawSql(`
+      INSERT INTO sale_returns (
+        return_number, sale_id, refund_amount, refund_method, reason, reason_category, days_since_purchase, created_by
+      ) VALUES (
+        '${returnNumber}', ${saleId}, ${totalRefundAmount.toFixed(2)},
+        '${sale.payment_mode === 'EMPLOYEE_CREDIT' ? 'CREDIT_ADJUSTMENT' : sale.payment_mode}',
+        '${combinedReason.replace(/'/g, "''")}', '${reasonCategory.replace(/'/g, "''")}',
+        ${daysSincePurchase}, ${req.user?.id || 'NULL'}
+      ) RETURNING id;
+    `);
+    const returnId = insertReturnRes.rows[0].id;
+
+    // 3. Insert each item into sale_return_items, restock inventory & write stock_movements
+    for (const line of returnLines) {
+      await executeRawSql(`
+        INSERT INTO sale_return_items (
+          return_id, item_id, quantity, unit_price, tax_rate, tax_amount, refund_amount, reason_category
+        ) VALUES (
+          ${returnId}, ${line.itemId}, ${line.quantity.toFixed(3)}, ${line.unitPrice.toFixed(2)},
+          ${line.taxRate.toFixed(2)}, ${line.taxAmount.toFixed(2)}, ${line.refundAmount.toFixed(2)},
+          '${line.reasonCategory.replace(/'/g, "''")}'
+        );
+      `);
+
+      // Restock inventory
+      await executeRawSql(`
+        UPDATE items SET
+          current_stock = current_stock + ${line.quantity.toFixed(3)},
+          updated_at = NOW()
+        WHERE id = ${line.itemId};
+      `);
+
+      const updatedStockRes = await executeRawSql(`SELECT current_stock FROM items WHERE id = ${line.itemId}`);
+      const newStock = parseFloat(updatedStockRes.rows[0]?.current_stock || '0');
+
+      await executeRawSql(`
+        INSERT INTO stock_movements (
+          item_id, movement_type, reference_type, reference_id, quantity, unit_cost, balance_after, notes, created_by
+        ) VALUES (
+          ${line.itemId}, 'SALE_RETURN', 'SALE_RETURN', '${returnNumber}',
+          ${line.quantity.toFixed(3)}, ${line.unitPrice.toFixed(2)}, ${newStock.toFixed(3)},
+          'Return claim [${line.reasonCategory}] within 14 days (${daysSincePurchase}d): ${combinedReason.replace(/'/g, "''")}',
+          ${req.user?.id || 'NULL'}
+        );
+      `);
+    }
+
+    // 4. Reverse Employee Credit & ledger if billed via credit
+    if (sale.payment_mode === 'EMPLOYEE_CREDIT' && sale.employee_id) {
+      await executeRawSql(`
+        UPDATE employees SET
+          current_outstanding = GREATEST(0.00, current_outstanding - ${totalRefundAmount.toFixed(2)}),
+          available_credit = LEAST(credit_limit, available_credit + ${totalRefundAmount.toFixed(2)}),
+          updated_at = NOW()
+        WHERE id = ${sale.employee_id};
+      `);
+
+      // Append ledger entry
+      const empRes = await executeRawSql(`SELECT current_outstanding FROM employees WHERE id = ${sale.employee_id}`);
+      const runningBalance = parseFloat(empRes.rows[0]?.current_outstanding || '0');
+
+      await executeRawSql(`
+        INSERT INTO employee_ledger (
+          employee_id, transaction_date, transaction_type, reference_type, reference_id,
+          debit_amount, credit_amount, running_balance, remarks, created_by
+        ) VALUES (
+          ${sale.employee_id}, NOW(), 'CREDIT', 'SALE_RETURN', '${returnNumber}',
+          0.00, ${totalRefundAmount.toFixed(2)}, ${runningBalance.toFixed(2)},
+          '14-Day Return Refund for ${sale.invoice_number} (${combinedReason.replace(/'/g, "''")})',
+          ${req.user?.id || 'NULL'}
+        );
+      `);
+    }
+
+    // 5. Update Sale status
+    const totalOriginalQty = allSaleItems.reduce((acc: number, itm: any) => acc + parseFloat(itm.quantity), 0);
+    const newTotalReturnedQty = returnLines.reduce((acc, l) => acc + l.quantity, 0) +
+      Object.values(returnedQtyMap).reduce((acc, q) => acc + q, 0);
+
+    const isFullyReturned = newTotalReturnedQty >= totalOriginalQty;
+    const newPaymentStatus = isFullyReturned ? 'RETURNED' : 'PARTIALLY_RETURNED';
+
+    await executeRawSql(`
+      UPDATE sales SET
+        payment_status = '${newPaymentStatus}',
+        notes = COALESCE(notes, '') || ' [Return ${returnNumber}: ₹${totalRefundAmount.toFixed(2)} - ${combinedReason.replace(/'/g, "''")}]'
+      WHERE id = ${saleId};
+    `);
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'RETURN',
+      entity: 'SALE_RETURN',
+      entityId: returnId,
+      newValues: { returnNumber, saleId, totalRefundAmount, reasonCategory, daysSincePurchase, returnLines },
+      ipAddress: req.ip,
+    });
+
+    return res.json({
+      success: true,
+      message: `Return ${returnNumber} processed successfully. Refund of ₹${totalRefundAmount.toFixed(2)} credited/refunded.`,
+      returnNumber,
+      returnId,
+      refundAmount: totalRefundAmount,
+      daysSincePurchase,
+      policyValid: true,
+      newPaymentStatus,
+      itemsReturned: returnLines.length,
     });
   } catch (err) {
     next(err);

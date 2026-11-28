@@ -21,7 +21,45 @@ import {
   ArrowDown,
   ShoppingBag,
   TrendingUp,
+  Check,
+  Undo2,
+  Calendar,
 } from 'lucide-react';
+
+export const RETURN_REASONS = [
+  { code: 'DEFECTIVE_DAMAGED', label: 'Defective / Damaged Commodity', desc: 'Item arrived broken, punctured, leaking, or physically damaged' },
+  { code: 'EXPIRED_NEAR_EXPIRY', label: 'Expired or Near Expiry Date', desc: 'Product reached or is near expiration date' },
+  { code: 'QUALITY_ISSUE', label: 'Quality / Taste / Spoilage Issue', desc: 'Substandard quality, foul smell, discoloration or spoiled' },
+  { code: 'WRONG_ITEM', label: 'Wrong Commodity Handed / Billed', desc: 'Mismatch between billed SKU and handed item' },
+  { code: 'MIND_CHANGED', label: 'Member Mind Changed / Not Needed', desc: 'Unopened, sealed product returned within 14-day policy window' },
+  { code: 'BILLING_ERROR', label: 'Billing Error / Duplicate Scan', desc: 'Excess quantity scanned or billing discrepancy' },
+  { code: 'TAMPERED_PACKAGING', label: 'Broken Seal / Tampered Packaging', desc: 'Outer seal broken or packaging compromised' },
+  { code: 'OTHER', label: 'Other Reason (Specify Below)', desc: 'Other authorized cooperative return or specific member grievance' },
+];
+
+export const getReturnEligibility = (createdAt: string, paymentStatus: string) => {
+  if (paymentStatus === 'CANCELLED' || paymentStatus === 'RETURNED') {
+    return { eligible: false, days: 0, remainingDays: 0, status: 'PROCESSED', text: 'Return Processed' };
+  }
+  const saleDate = new Date(createdAt);
+  const diffDays = Math.floor((Date.now() - saleDate.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 14) {
+    return {
+      eligible: true,
+      days: diffDays,
+      remainingDays: 14 - diffDays,
+      status: 'ELIGIBLE',
+      text: diffDays === 0 ? 'Today • 14d left' : `${diffDays}d ago • ${14 - diffDays}d left`,
+    };
+  }
+  return {
+    eligible: false,
+    days: diffDays,
+    remainingDays: 0,
+    status: 'EXPIRED',
+    text: `Expired (${diffDays}d > 14d)`,
+  };
+};
 
 const formatCurrency = (val: number | string | undefined | null) => {
   const num = parseFloat((val ?? 0).toString());
@@ -63,6 +101,16 @@ export const SalesRegisterPage: React.FC = () => {
   const [isCancelModalOpen, setIsCancelModalOpen] = useState<boolean>(false);
   const [cancelReason, setCancelReason] = useState<string>('Customer return / billing mistake');
   const [cancelling, setCancelling] = useState<boolean>(false);
+
+  // 14-Day Product Return & Claim Modal
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState<boolean>(false);
+  const [returnSale, setReturnSale] = useState<any | null>(null);
+  const [returnItems, setReturnItems] = useState<any[]>([]);
+  const [selectedReturnItems, setSelectedReturnItems] = useState<Record<number, { selected: boolean; returnQty: number }>>({});
+  const [returnReasonCategory, setReturnReasonCategory] = useState<string>('DEFECTIVE_DAMAGED');
+  const [returnReasonDetails, setReturnReasonDetails] = useState<string>('');
+  const [processingReturn, setProcessingReturn] = useState<boolean>(false);
+  const [returnPolicyInfo, setReturnPolicyInfo] = useState<{ daysSincePurchase: number; isEligible: boolean; remainingDays: number } | null>(null);
 
   useEffect(() => {
     fetchSales();
@@ -286,6 +334,204 @@ export const SalesRegisterPage: React.FC = () => {
     }
   };
 
+  const openReturnModal = async (sale: any) => {
+    setReturnSale(sale);
+    setReturnReasonCategory('DEFECTIVE_DAMAGED');
+    setReturnReasonDetails('');
+
+    const saleDate = new Date(sale.created_at);
+    const diffDays = Math.floor((Date.now() - saleDate.getTime()) / (1000 * 60 * 60 * 24));
+    setReturnPolicyInfo({
+      daysSincePurchase: diffDays,
+      isEligible: diffDays <= 14,
+      remainingDays: Math.max(0, 14 - diffDays),
+    });
+
+    try {
+      const res = await api.get(`/sales/${sale.id}`);
+      if (res.data.success) {
+        const items = res.data.items || [];
+        setReturnItems(items);
+
+        // Calculate already returned quantities
+        const alreadyReturned: Record<number, number> = {};
+        for (const ret of res.data.returns || []) {
+          for (const itm of ret.items || []) {
+            alreadyReturned[itm.item_id] = (alreadyReturned[itm.item_id] || 0) + parseFloat(itm.quantity);
+          }
+        }
+
+        const initialSelection: Record<number, { selected: boolean; returnQty: number }> = {};
+        for (const itm of items) {
+          const origQty = parseFloat(itm.quantity);
+          const returned = alreadyReturned[itm.item_id] || 0;
+          const maxAvailable = Math.max(0, origQty - returned);
+          initialSelection[itm.item_id] = {
+            selected: maxAvailable > 0,
+            returnQty: maxAvailable,
+          };
+        }
+        setSelectedReturnItems(initialSelection);
+      }
+    } catch (err) {
+      console.error('Failed to fetch sale items for return:', err);
+    }
+
+    setIsReturnModalOpen(true);
+  };
+
+  const handleProcessReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnSale) return;
+
+    const itemsToReturn = Object.entries(selectedReturnItems)
+      .filter(([_, val]) => val.selected && val.returnQty > 0)
+      .map(([itemId, val]) => ({
+        itemId: parseInt(itemId, 10),
+        quantity: val.returnQty,
+        reasonCategory: returnReasonCategory,
+      }));
+
+    if (itemsToReturn.length === 0) {
+      alert('Please select at least one item with a valid return quantity.');
+      return;
+    }
+
+    setProcessingReturn(true);
+    try {
+      const res = await api.post(`/sales/${returnSale.id}/return`, {
+        reasonCategory: returnReasonCategory,
+        reasonDetails: returnReasonDetails,
+        items: itemsToReturn,
+      });
+
+      if (res.data.success) {
+        setIsReturnModalOpen(false);
+        setIsInvoiceModalOpen(false);
+        alert(`Success! Return Receipt ${res.data.returnNumber} generated. Refund of ${formatCurrency(res.data.refundAmount)} processed.`);
+        fetchSales();
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to process return claim');
+    } finally {
+      setProcessingReturn(false);
+    }
+  };
+
+  const printReturnSlipDirectly = (sale: any, ret: any, items: any[] = []) => {
+    const printWindow = window.open('', '_blank', 'width=380,height=600');
+    if (!printWindow) {
+      alert('Pop-up blocked. Please allow pop-ups for cfeccstores.in to print return slips.');
+      return;
+    }
+
+    const itemsHtml = (items.length > 0 ? items : (saleItems.length > 0 ? saleItems : returnItems)).map((itm: any) => {
+      const qty = parseFloat(itm.quantity || '1');
+      const rate = parseFloat(itm.unit_price || '0').toFixed(2);
+      const amt = parseFloat(itm.refund_amount || itm.total_price || '0').toFixed(2);
+      return `
+        <tr>
+          <td style="padding: 2px 0;">
+            <div style="font-weight: bold;">${itm.item_name || 'Commodity'}</div>
+            <div style="font-size: 8.5px; color: #555;">[${itm.item_code || ''}]</div>
+          </td>
+          <td style="text-align: center; vertical-align: top; padding: 2px 0;">${qty}</td>
+          <td style="text-align: right; vertical-align: top; padding: 2px 0;">₹${rate}</td>
+          <td style="text-align: right; vertical-align: top; padding: 2px 0; font-weight: bold;">₹${amt}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const refundVal = parseFloat(ret.refund_amount || sale.total_amount).toFixed(2);
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Return Slip - ${ret.return_number || 'RET'}</title>
+          <style>
+            @page { size: 80mm auto; margin: 0; }
+            body {
+              font-family: 'Courier New', monospace;
+              width: 76mm;
+              margin: 0 auto;
+              padding: 4mm 2mm;
+              color: #000;
+              font-size: 11px;
+              line-height: 1.25;
+            }
+            .text-center { text-align: center; }
+            .font-bold { font-weight: bold; }
+            .dashed-top { border-top: 1px dashed #000; }
+            .dashed-bottom { border-bottom: 1px dashed #000; }
+            .flex-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
+            table { width: 100%; border-collapse: collapse; font-size: 10px; margin: 4px 0; }
+          </style>
+        </head>
+        <body>
+          <div class="text-center">
+            <div class="font-bold" style="font-size: 13px;">${STORE_INFO.name}</div>
+            <div style="font-size: 9px;">${STORE_INFO.regdAndLocation}</div>
+            <div style="font-size: 9px; margin-top: 2px;">GSTIN: ${STORE_INFO.gstin}</div>
+          </div>
+          <div class="dashed-top dashed-bottom text-center py-1 my-1" style="font-weight: bold; font-size: 12px; margin: 5px 0;">
+            *** SALES RETURN & CREDIT SLIP ***
+          </div>
+          <div style="font-size: 10px;">
+            <div class="flex-row"><span>Return No:</span><span class="font-bold">${ret.return_number}</span></div>
+            <div class="flex-row"><span>Original Bill:</span><span>${sale.invoice_number}</span></div>
+            <div class="flex-row"><span>Return Date:</span><span>${formatISTDateTime(ret.return_date || ret.created_at)}</span></div>
+            <div class="flex-row"><span>Purchase Date:</span><span>${formatISTDateTime(sale.created_at)}</span></div>
+            <div class="flex-row"><span>Return Window:</span><span>${ret.days_since_purchase || 0} days (&le; 14 days policy)</span></div>
+            <div class="flex-row"><span>Member/Customer:</span><span class="font-bold">${sale.first_name ? `${sale.first_name} ${sale.last_name}` : sale.customer_name || 'Walk-in'}</span></div>
+            ${sale.employee_code ? `<div class="flex-row"><span>Member CS/Code:</span><span>${sale.cs_no || sale.employee_code}</span></div>` : ''}
+            <div class="flex-row"><span>Reason:</span><span class="font-bold">${ret.reason_category || 'Customer Claim'}</span></div>
+            ${ret.reason ? `<div style="font-size: 9px; font-style: italic; margin-top: 1px;">Note: ${ret.reason}</div>` : ''}
+          </div>
+          <table class="dashed-top dashed-bottom">
+            <thead>
+              <tr style="border-bottom: 1px dashed #000;">
+                <th style="width: 48%; text-align: left;">Returned Item</th>
+                <th style="width: 14%; text-align: center;">Qty</th>
+                <th style="width: 18%; text-align: right;">Rate</th>
+                <th style="width: 20%; text-align: right;">Refund</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsHtml}
+            </tbody>
+          </table>
+          <div class="dashed-bottom" style="font-size: 11px; padding-bottom: 4px; margin-bottom: 4px;">
+            <div class="flex-row font-bold" style="font-size: 12px;">
+              <span>TOTAL REFUND:</span>
+              <span>₹${refundVal}</span>
+            </div>
+            <div class="flex-row" style="font-size: 9.5px; margin-top: 2px;">
+              <span>Refund Tender:</span>
+              <span>${ret.refund_method === 'CREDIT_ADJUSTMENT' ? 'CREDIT TO MEMBER LEDGER' : ret.refund_method}</span>
+            </div>
+          </div>
+          <div style="margin-top: 15px; font-size: 9px; display: flex; justify-content: space-between;">
+            <div>Cashier / Store Manager</div>
+            <div>Member Signature</div>
+          </div>
+          <div class="text-center" style="margin-top: 8px; font-size: 9px;">
+            <div>CFECC Consumer Co-operative Society</div>
+          </div>
+        </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 250);
+  };
+
   const setDateFilter = (type: 'TODAY' | 'MONTH' | 'ALL') => {
     const today = new Date().toISOString().split('T')[0];
     if (type === 'TODAY') {
@@ -466,7 +712,9 @@ export const SalesRegisterPage: React.FC = () => {
             >
               <option value="ALL">All Statuses</option>
               <option value="COMPLETED">Completed</option>
-              <option value="CANCELLED">Cancelled / Refunded</option>
+              <option value="PARTIALLY_RETURNED">Partially Returned</option>
+              <option value="RETURNED">Fully Returned</option>
+              <option value="CANCELLED">Cancelled / Voided</option>
             </select>
           </div>
         </div>
@@ -491,6 +739,21 @@ export const SalesRegisterPage: React.FC = () => {
           </div>
 
           <div className="flex items-center space-x-1.5">
+            <button
+              onClick={() => {
+                const d = new Date();
+                const todayStr = d.toISOString().split('T')[0];
+                const past14 = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+                const past14Str = past14.toISOString().split('T')[0];
+                setStartDate(past14Str);
+                setEndDate(todayStr);
+              }}
+              className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded font-semibold text-xs transition-colors flex items-center space-x-1"
+              title="Show sales within the 14-day policy return window"
+            >
+              <RotateCcw className="w-3 h-3 text-amber-600" />
+              <span>Within 14d Window</span>
+            </button>
             <button
               onClick={() => setDateFilter('TODAY')}
               className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-navy-800 rounded font-semibold text-xs transition-colors"
@@ -642,6 +905,30 @@ export const SalesRegisterPage: React.FC = () => {
 
                       <td className="py-3 px-4 text-center">
                         <StatusBadge status={sale.payment_status} />
+                        {(() => {
+                          const policy = getReturnEligibility(sale.created_at, sale.payment_status);
+                          if (policy.status === 'ELIGIBLE') {
+                            return (
+                              <span
+                                className="inline-block text-[9px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 mt-1"
+                                title="Eligible for product return under 14-day store policy"
+                              >
+                                14d: {policy.remainingDays}d left
+                              </span>
+                            );
+                          }
+                          if (policy.status === 'EXPIRED') {
+                            return (
+                              <span
+                                className="inline-block text-[9px] text-slate-400 mt-1"
+                                title="14-day store return policy expired"
+                              >
+                                &gt;14d Expired
+                              </span>
+                            );
+                          }
+                          return null;
+                        })()}
                       </td>
 
                       <td className="py-3 px-4 text-center">
@@ -654,11 +941,11 @@ export const SalesRegisterPage: React.FC = () => {
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          {sale.payment_status === 'COMPLETED' && (
+                          {sale.payment_status !== 'CANCELLED' && sale.payment_status !== 'RETURNED' && (
                             <button
-                              onClick={() => openCancelModal(sale)}
-                              className="p-1.5 rounded text-textSecondary hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                              title="Cancel / Void Invoice"
+                              onClick={() => openReturnModal(sale)}
+                              className="p-1.5 rounded text-amber-600 hover:text-amber-800 hover:bg-amber-50 transition-colors"
+                              title="Claim 14-Day Product Return / Refund"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
@@ -855,6 +1142,61 @@ export const SalesRegisterPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Sales Returns & Refunds History if present */}
+              {saleReturns.length > 0 && (
+                <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-lg text-xs space-y-2">
+                  <div className="font-bold flex items-center justify-between text-amber-900">
+                    <span className="flex items-center space-x-1.5">
+                      <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
+                      <span>Processed Returns & Refunds (14-Day Store Policy)</span>
+                    </span>
+                    <span className="text-[10px] font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                      {saleReturns.length} Return Note(s)
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-amber-200/60">
+                    {saleReturns.map((ret: any) => (
+                      <div key={ret.id} className="pt-2 pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-bold text-navy-800 flex items-center space-x-2">
+                            <span>{ret.return_number}</span>
+                            <span className="text-[10px] px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded font-sans">
+                              {ret.reason_category || 'Customer Claim'}
+                            </span>
+                            <span className="text-[10px] font-normal text-textSecondary">
+                              ({ret.days_since_purchase || 0}d since purchase)
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-textSecondary mt-0.5">
+                            {ret.reason} &bull; Processed on: {formatISTDateTime(ret.return_date || ret.created_at)}
+                            {ret.processed_by_name && ` by ${ret.processed_by_name}`}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center space-x-2">
+                          <div className="text-right">
+                            <span className="text-[10px] text-textSecondary block">Refunded:</span>
+                            <span className="font-mono font-bold text-amber-900 text-xs">
+                              {formatCurrency(ret.refund_amount)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => printReturnSlipDirectly(selectedSale, ret, ret.items || [])}
+                            className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-semibold text-[10px] flex items-center space-x-1"
+                            title="Print Return Slip / Credit Note"
+                          >
+                            <Printer className="w-3 h-3" />
+                            <span>Print Slip</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Return / Cancel Note if present */}
               {selectedSale.payment_status === 'CANCELLED' && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs">
@@ -862,11 +1204,6 @@ export const SalesRegisterPage: React.FC = () => {
                     <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
                     <span>THIS INVOICE HAS BEEN CANCELLED & VOIDED</span>
                   </div>
-                  {saleReturns.length > 0 && (
-                    <div className="mt-1 text-[11px]">
-                      Reason: {saleReturns[0].reason} &bull; Processed on: {formatISTDateTime(saleReturns[0].created_at)}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -874,16 +1211,16 @@ export const SalesRegisterPage: React.FC = () => {
             {/* Modal Actions */}
             <div className="flex items-center justify-between pt-3 border-t border-borderLine">
               <div>
-                {selectedSale.payment_status === 'COMPLETED' && (
+                {selectedSale.payment_status !== 'CANCELLED' && selectedSale.payment_status !== 'RETURNED' && (
                   <button
                     onClick={() => {
                       setIsInvoiceModalOpen(false);
-                      openCancelModal(selectedSale);
+                      openReturnModal(selectedSale);
                     }}
-                    className="flex items-center space-x-1 text-xs text-rose-600 hover:text-rose-700 font-semibold"
+                    className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-xs transition-colors"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Void / Return Sale</span>
+                    <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Claim Return (Within 14d)</span>
                   </button>
                 )}
               </div>
@@ -911,6 +1248,281 @@ export const SalesRegisterPage: React.FC = () => {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      {/* 14-Day Sales Return & Refund Claim Modal */}
+      <Modal
+        isOpen={isReturnModalOpen}
+        onClose={() => setIsReturnModalOpen(false)}
+        title={`Product Return & Refund: ${returnSale?.invoice_number || ''}`}
+        subtitle="14-Day Consumer Return Policy • Item Restocking & Member Credit Adjustment"
+        maxWidth="4xl"
+      >
+        {returnSale && (
+          <form onSubmit={handleProcessReturn} className="space-y-4 text-xs">
+            {/* Policy Status Banner */}
+            <div
+              className={`p-3 rounded-lg border flex items-start space-x-2.5 ${
+                returnPolicyInfo?.isEligible
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {returnPolicyInfo?.isEligible ? (
+                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              )}
+              <div className="flex-1">
+                <div className="font-bold">
+                  {returnPolicyInfo?.isEligible
+                    ? `✓ Within 14-Day Return Window (${returnPolicyInfo.daysSincePurchase} days elapsed • ${returnPolicyInfo.remainingDays} days remaining)`
+                    : `⚠ 14-Day Return Window Expired (${returnPolicyInfo?.daysSincePurchase} days since purchase)`}
+                </div>
+                <div className="text-[11px] opacity-90 mt-0.5">
+                  CFECC consumer bylaws permit members to return commodities within 14 days of purchase. Returned commodities are restocked in store inventory and refund is credited to member account.
+                </div>
+              </div>
+            </div>
+
+            {/* Bill & Member Info */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-lg border border-borderLine text-xs">
+              <div>
+                <span className="text-[10px] text-textSecondary uppercase font-bold block">Invoice No</span>
+                <span className="font-mono font-bold text-navy-800">{returnSale.invoice_number}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-textSecondary uppercase font-bold block">Billed Date</span>
+                <span className="text-textSecondary">{formatISTDateTime(returnSale.created_at)}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-textSecondary uppercase font-bold block">Member / Customer</span>
+                <span className="font-bold text-navy-800">
+                  {returnSale.first_name ? `${returnSale.first_name} ${returnSale.last_name}` : returnSale.customer_name || 'Walk-in'}
+                </span>
+                {returnSale.cs_no && (
+                  <span className="block text-[10px] font-mono text-textSecondary">CS: {returnSale.cs_no}</span>
+                )}
+              </div>
+              <div>
+                <span className="text-[10px] text-textSecondary uppercase font-bold block">Payment Tender</span>
+                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-primary border border-blue-200 uppercase mt-0.5">
+                  {returnSale.payment_mode ? returnSale.payment_mode.replace('_', ' ') : 'STORE CREDIT'}
+                </span>
+              </div>
+            </div>
+
+            {/* Reason Category Selection */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-textSecondary uppercase mb-1">
+                  Return Reason Category *
+                </label>
+                <select
+                  value={returnReasonCategory}
+                  onChange={(e) => setReturnReasonCategory(e.target.value)}
+                  className="w-full px-3 py-2 border border-borderLine rounded-lg bg-slate-50 focus:bg-white text-xs font-semibold focus:outline-none"
+                >
+                  {RETURN_REASONS.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-textSecondary mt-1">
+                  {RETURN_REASONS.find((r) => r.code === returnReasonCategory)?.desc}
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-textSecondary uppercase mb-1">
+                  Specific Reason Details / Customer Feedback
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="e.g. Package seal was broken, wrong brand variant handed over, milk packet leaking..."
+                  value={returnReasonDetails}
+                  onChange={(e) => setReturnReasonDetails(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-borderLine rounded-lg bg-slate-50 focus:bg-white text-xs focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Return Items Selection Table */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="font-semibold text-textSecondary uppercase">
+                  Select Commodities to Return & Adjust Stock
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allSelected = Object.values(selectedReturnItems).every((v) => v.selected);
+                    const updated = { ...selectedReturnItems };
+                    for (const k of Object.keys(updated)) {
+                      updated[Number(k)].selected = !allSelected;
+                    }
+                    setSelectedReturnItems(updated);
+                  }}
+                  className="text-primary hover:underline text-[11px] font-semibold"
+                >
+                  {Object.values(selectedReturnItems).every((v) => v.selected) ? 'Deselect All' : 'Select All Items'}
+                </button>
+              </div>
+
+              <div className="border border-borderLine rounded-lg overflow-x-auto max-h-56 overflow-y-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[550px]">
+                  <thead>
+                    <tr className="bg-slate-100 text-[10px] font-bold text-textSecondary uppercase sticky top-0 z-10">
+                      <th className="py-2 px-2.5 text-center w-8">Return</th>
+                      <th className="py-2 px-3">Item Description</th>
+                      <th className="py-2 px-2 text-center">Billed Qty</th>
+                      <th className="py-2 px-2 text-center w-24">Return Qty</th>
+                      <th className="py-2 px-3 text-right">Unit Rate (₹)</th>
+                      <th className="py-2 px-3 text-right">Refund (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-borderLine">
+                    {returnItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-textSecondary">
+                          Loading commodities...
+                        </td>
+                      </tr>
+                    ) : (
+                      returnItems.map((itm) => {
+                        const sel = selectedReturnItems[itm.item_id] || { selected: false, returnQty: 0 };
+                        const origQty = parseFloat(itm.quantity);
+                        const unitPrice = parseFloat(itm.unit_price);
+                        const lineTax = (parseFloat(itm.tax_amount || '0') / origQty) * sel.returnQty;
+                        const lineRefund = sel.selected ? sel.returnQty * unitPrice + lineTax : 0;
+
+                        return (
+                          <tr
+                            key={itm.id}
+                            className={`hover:bg-slate-50 ${sel.selected ? 'bg-amber-50/40' : ''}`}
+                          >
+                            <td className="py-2 px-2.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={sel.selected}
+                                onChange={(e) =>
+                                  setSelectedReturnItems({
+                                    ...selectedReturnItems,
+                                    [itm.item_id]: {
+                                      ...sel,
+                                      selected: e.target.checked,
+                                      returnQty: e.target.checked ? (sel.returnQty > 0 ? sel.returnQty : origQty) : 0,
+                                    },
+                                  })
+                                }
+                                className="w-4 h-4 rounded text-primary focus:ring-primary border-slate-300"
+                              />
+                            </td>
+                            <td className="py-2 px-3">
+                              <div className="font-bold text-navy-800">{itm.item_name}</div>
+                              <div className="text-[10px] font-mono text-textSecondary">
+                                [{itm.item_code}] {itm.brand ? `• ${itm.brand}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono">
+                              {origQty} {itm.unit_code}
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              <input
+                                type="number"
+                                min="0.001"
+                                max={origQty}
+                                step="any"
+                                disabled={!sel.selected}
+                                value={sel.returnQty}
+                                onChange={(e) =>
+                                  setSelectedReturnItems({
+                                    ...selectedReturnItems,
+                                    [itm.item_id]: {
+                                      ...sel,
+                                      returnQty: Math.min(origQty, Math.max(0, parseFloat(e.target.value) || 0)),
+                                    },
+                                  })
+                                }
+                                className="w-20 px-2 py-1 border border-borderLine rounded text-center font-bold tabular-nums bg-white disabled:bg-slate-100 disabled:opacity-50"
+                              />
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono">
+                              {formatCurrency(itm.unit_price)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold font-mono text-navy-800">
+                              {formatCurrency(lineRefund)}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Refund Total Summary */}
+            {(() => {
+              const totalRefundCalc = returnItems.reduce((acc, itm) => {
+                const sel = selectedReturnItems[itm.item_id];
+                if (!sel || !sel.selected || sel.returnQty <= 0) return acc;
+                const unitPrice = parseFloat(itm.unit_price || '0');
+                const origQty = parseFloat(itm.quantity || '1');
+                const lineTax = (parseFloat(itm.tax_amount || '0') / origQty) * sel.returnQty;
+                return acc + (sel.returnQty * unitPrice + lineTax);
+              }, 0);
+
+              return (
+                <div className="p-3 bg-slate-50 border border-borderLine rounded-lg space-y-2">
+                  <div className="flex justify-between items-center text-sm font-bold text-navy-800">
+                    <span>Total Refund Amount to Issue:</span>
+                    <span className="font-mono text-primary text-base tabular-nums">
+                      {formatCurrency(totalRefundCalc)}
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] text-textSecondary pt-1 border-t border-borderLine">
+                    {returnSale.payment_mode === 'EMPLOYEE_CREDIT' ? (
+                      <span className="text-emerald-700 font-semibold flex items-center space-x-1">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>
+                          {formatCurrency(totalRefundCalc)} will be credited back to member's account, reducing their outstanding recovery dues.
+                        </span>
+                      </span>
+                    ) : (
+                      <span>
+                        Refund of {formatCurrency(totalRefundCalc)} will be issued via {returnSale.payment_mode}.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex justify-end space-x-3 pt-3 border-t border-borderLine">
+              <button
+                type="button"
+                onClick={() => setIsReturnModalOpen(false)}
+                className="px-4 py-2 font-semibold text-textSecondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  processingReturn ||
+                  !Object.values(selectedReturnItems).some((v) => v.selected && v.returnQty > 0)
+                }
+                className="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-subtle disabled:opacity-50 flex items-center space-x-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{processingReturn ? 'Processing Return...' : 'Confirm Return & Refund'}</span>
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Cancel / Void Invoice Modal */}
