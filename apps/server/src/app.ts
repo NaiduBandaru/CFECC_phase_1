@@ -1,5 +1,8 @@
 import express, { Express, Request, Response } from 'express';
 import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
+import { config } from './config/index.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.router.js';
@@ -37,6 +40,13 @@ export function createApp(): Express {
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+  // Serve uploaded employee photos & documents statically under /api/uploads
+  const empUploadDir = path.join(config.uploadDir, 'employees');
+  if (!fs.existsSync(empUploadDir)) {
+    fs.mkdirSync(empUploadDir, { recursive: true });
+  }
+  app.use('/api/uploads', express.static(config.uploadDir, { maxAge: '7d' }));
 
   // Health check
   app.get('/api/health', (_req: Request, res: Response) => {

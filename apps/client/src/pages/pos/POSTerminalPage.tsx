@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../lib/api.js';
 import { Modal } from '../../components/ui/Modal.js';
+import { EmployeeAvatar } from '../../components/ui/EmployeeAvatar.js';
 import { STORE_INFO } from '../../config/store.js';
 import { formatISTDate, formatISTDateTime } from '../../lib/date.js';
 import {
@@ -66,6 +67,7 @@ export const POSTerminalPage: React.FC = () => {
   const [employeeQuery, setEmployeeQuery] = useState<string>('');
   const [employeeSuggestions, setEmployeeSuggestions] = useState<any[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState<any | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
 
   // Cart & Checkout
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -1053,20 +1055,35 @@ export const POSTerminalPage: React.FC = () => {
 
             {selectedEmployee ? (
               <div className="p-2.5 bg-blue-50/80 border border-blue-200 rounded-lg shadow-2xs space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-navy-800 text-xs">
-                      {selectedEmployee.name}{' '}
-                      <span className="font-mono text-primary font-bold">({selectedEmployee.employeeCode})</span>
-                    </div>
-                    <div className="text-[10px] text-slate-500">
-                      {selectedEmployee.department || 'Operations'} &bull; {selectedEmployee.mobile}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center space-x-2.5 min-w-0">
+                    <EmployeeAvatar
+                      src={selectedEmployee.profileImageUrl}
+                      name={selectedEmployee.name}
+                      category={selectedEmployee.category}
+                      size="lg"
+                      onClick={
+                        selectedEmployee.profileImageUrl
+                          ? () => setPhotoPreviewUrl(selectedEmployee.profileImageUrl)
+                          : undefined
+                      }
+                      title={selectedEmployee.profileImageUrl ? 'Click to enlarge member photo' : undefined}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-navy-800 text-xs truncate">
+                        {selectedEmployee.name}{' '}
+                        <span className="font-mono text-primary font-bold">({selectedEmployee.employeeCode})</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {selectedEmployee.csNo ? `CS #${selectedEmployee.csNo} • ` : ''}
+                        {selectedEmployee.department || 'Operations'} &bull; {selectedEmployee.mobile}
+                      </div>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleClearEmployee}
-                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-white transition-colors"
+                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-white transition-colors shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1112,14 +1129,22 @@ export const POSTerminalPage: React.FC = () => {
                         key={emp.id}
                         type="button"
                         onClick={() => handleSelectEmployee(emp)}
-                        className="w-full text-left p-2 hover:bg-blue-50/70 transition-colors flex items-center justify-between text-xs"
+                        className="w-full text-left p-2 hover:bg-blue-50/70 transition-colors flex items-center justify-between text-xs gap-2"
                       >
-                        <div>
-                          <div className="font-bold text-navy-800">
-                            {emp.name} <span className="font-mono text-primary font-normal">({emp.employeeCode})</span>
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {emp.department} &bull; {emp.mobile}
+                        <div className="flex items-center space-x-2 min-w-0">
+                          <EmployeeAvatar
+                            src={emp.profileImageUrl}
+                            name={emp.name}
+                            category={emp.category}
+                            size="xs"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-navy-800 truncate">
+                              {emp.name} <span className="font-mono text-primary font-normal">({emp.employeeCode})</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">
+                              {emp.csNo ? `CS #${emp.csNo} • ` : ''}{emp.department} &bull; {emp.mobile}
+                            </div>
                           </div>
                         </div>
                         <div className="text-right">
@@ -1990,6 +2015,33 @@ export const POSTerminalPage: React.FC = () => {
                 Done
               </button>
             </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Member Photo Lightbox Modal */}
+      <Modal
+        isOpen={!!photoPreviewUrl}
+        onClose={() => setPhotoPreviewUrl(null)}
+        title={selectedEmployee ? `${selectedEmployee.name} (${selectedEmployee.employeeCode})` : 'Member Photo'}
+        maxWidth="sm"
+      >
+        {photoPreviewUrl && (
+          <div className="flex flex-col items-center space-y-3 p-2">
+            <img
+              src={photoPreviewUrl}
+              alt={selectedEmployee?.name || 'Member Photo'}
+              className="w-64 h-64 object-cover rounded-xl border border-slate-200 shadow-md"
+            />
+            {selectedEmployee && (
+              <div className="text-center text-xs text-slate-600">
+                <p className="font-bold text-navy-800">{selectedEmployee.name}</p>
+                <p className="font-mono text-[11px]">
+                  Code: {selectedEmployee.employeeCode}
+                  {selectedEmployee.csNo ? ` • CS #${selectedEmployee.csNo}` : ''}
+                </p>
+              </div>
+            )}
           </div>
         )}
       </Modal>

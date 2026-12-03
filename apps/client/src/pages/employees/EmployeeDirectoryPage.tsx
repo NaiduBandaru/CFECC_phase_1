@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { Employee } from '../../types/index.js';
 import { StatusBadge } from '../../components/ui/StatusBadge.js';
+import { EmployeeAvatar } from '../../components/ui/EmployeeAvatar.js';
 import { Modal } from '../../components/ui/Modal.js';
 import { FloatingActionBar } from '../../components/ui/FloatingActionBar.js';
 import { TablePagination } from '../../components/ui/TablePagination.js';
@@ -1037,15 +1038,12 @@ export const EmployeeDirectoryPage: React.FC = () => {
                       {/* Member Profile, Name & Combined Identifiers */}
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="flex items-center space-x-2.5 whitespace-nowrap">
-                          <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[10px] uppercase flex-shrink-0 text-white ${
-                            emp.category === 'STAFF'
-                              ? 'bg-purple-700'
-                              : emp.category === 'SPECIAL'
-                              ? 'bg-amber-600'
-                              : 'bg-navy-800'
-                          }`}>
-                            {emp.first_name ? emp.first_name.charAt(0) : 'M'}
-                          </div>
+                          <EmployeeAvatar
+                            src={emp.profile_image_url}
+                            name={emp.first_name}
+                            category={emp.category}
+                            size="xs"
+                          />
                           <div>
                             <div className="font-bold text-navy-800 hover:text-primary transition-colors whitespace-nowrap leading-tight">
                               {emp.first_name} {emp.last_name !== '.' ? emp.last_name : ''}

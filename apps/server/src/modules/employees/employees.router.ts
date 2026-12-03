@@ -1,10 +1,44 @@
 import { Router, Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import multer from 'multer';
 import { z } from 'zod';
+import { config } from '../../config/index.js';
 import { executeRawSql } from '../../db/index.js';
 import { authenticateToken, requireRole } from '../../middleware/auth.js';
 import { logAudit } from '../../middleware/audit.js';
 
 export const employeesRouter = Router();
+
+const employeePhotoDir = path.join(config.uploadDir, 'employees');
+if (!fs.existsSync(employeePhotoDir)) {
+  fs.mkdirSync(employeePhotoDir, { recursive: true });
+}
+
+const photoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      if (!fs.existsSync(employeePhotoDir)) {
+        fs.mkdirSync(employeePhotoDir, { recursive: true });
+      }
+      cb(null, employeePhotoDir);
+    },
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+      const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
+      cb(null, `emp_${String(req.params.id)}_${Date.now()}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: 3 * 1024 * 1024 }, // 3 MB max
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (allowed.includes(file.mimetype.toLowerCase())) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only JPG, PNG, and WebP images are allowed.'));
+    }
+  },
+});
 
 // Validation Schemas
 const createEmployeeSchema = z.object({
@@ -849,3 +883,115 @@ employeesRouter.post('/import', authenticateToken, requireRole('SUPER_ADMIN', 'H
     next(err);
   }
 });
+
+// Upload or update employee profile photo
+employeesRouter.post(
+  '/:id/photo',
+  authenticateToken,
+  requireRole('SUPER_ADMIN', 'STORE_MANAGER', 'HR_PAYROLL', 'ACCOUNTS_OFFICER'),
+  photoUpload.single('photo'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const employeeId = parseInt(String(req.params.id), 10);
+      if (isNaN(employeeId)) {
+        return res.status(400).json({ success: false, message: 'Invalid employee ID' });
+      }
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: 'No image file uploaded' });
+      }
+
+      const existingRes = await executeRawSql(
+        `SELECT id, profile_image_url FROM employees WHERE id = $1 LIMIT 1;`,
+        [employeeId]
+      );
+      if (!existingRes.rows || existingRes.rows.length === 0) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(404).json({ success: false, message: 'Employee not found' });
+      }
+
+      const oldUrl = existingRes.rows[0].profile_image_url as string | null;
+      const newUrl = `/api/uploads/employees/${req.file.filename}`;
+
+      await executeRawSql(
+        `UPDATE employees SET profile_image_url = $1, updated_at = NOW() WHERE id = $2;`,
+        [newUrl, employeeId]
+      );
+
+      // Remove old local photo file if it was stored under /api/uploads/employees/
+      if (oldUrl && oldUrl.startsWith('/api/uploads/employees/')) {
+        const oldFilePath = path.join(employeePhotoDir, path.basename(oldUrl));
+        if (oldFilePath !== req.file.path && fs.existsSync(oldFilePath)) {
+          fs.unlink(oldFilePath, () => {});
+        }
+      }
+
+      await logAudit({
+        userId: req.user?.id,
+        action: 'UPDATE_PHOTO',
+        entity: 'EMPLOYEE',
+        entityId: String(employeeId),
+        newValues: { profileImageUrl: newUrl },
+        ipAddress: req.ip,
+      });
+
+      return res.json({
+        success: true,
+        message: 'Employee profile photo updated successfully',
+        profileImageUrl: newUrl,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Remove employee profile photo
+employeesRouter.delete(
+  '/:id/photo',
+  authenticateToken,
+  requireRole('SUPER_ADMIN', 'STORE_MANAGER', 'HR_PAYROLL', 'ACCOUNTS_OFFICER'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const employeeId = parseInt(String(req.params.id), 10);
+      if (isNaN(employeeId)) {
+        return res.status(400).json({ success: false, message: 'Invalid employee ID' });
+      }
+
+      const existingRes = await executeRawSql(
+        `SELECT id, profile_image_url FROM employees WHERE id = $1 LIMIT 1;`,
+        [employeeId]
+      );
+      if (!existingRes.rows || existingRes.rows.length === 0) {
+        return res.status(404).json({ success: false, message: 'Employee not found' });
+      }
+
+      const oldUrl = existingRes.rows[0].profile_image_url as string | null;
+      await executeRawSql(
+        `UPDATE employees SET profile_image_url = NULL, updated_at = NOW() WHERE id = $1;`,
+        [employeeId]
+      );
+
+      if (oldUrl && oldUrl.startsWith('/api/uploads/employees/')) {
+        const oldFilePath = path.join(employeePhotoDir, path.basename(oldUrl));
+        if (fs.existsSync(oldFilePath)) {
+          fs.unlink(oldFilePath, () => {});
+        }
+      }
+
+      await logAudit({
+        userId: req.user?.id,
+        action: 'DELETE_PHOTO',
+        entity: 'EMPLOYEE',
+        entityId: String(employeeId),
+        ipAddress: req.ip,
+      });
+
+      return res.json({
+        success: true,
+        message: 'Employee profile photo removed',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

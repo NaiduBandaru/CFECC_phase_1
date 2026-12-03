@@ -16,7 +16,7 @@ posRouter.get('/lookup-employee', authenticateToken, async (req: Request, res: R
     const q = (query as string).replace(/'/g, "''").toLowerCase().trim();
     const result = await executeRawSql(`
       SELECT 
-        e.id, e.employee_code, e.first_name, e.last_name, e.mobile, e.email,
+        e.id, e.employee_code, e.first_name, e.last_name, e.mobile, e.email, e.profile_image_url,
         e.cs_no, e.category, e.credit_enabled, e.credit_limit, e.current_outstanding, e.available_credit,
         e.share_capital, e.thrift_deposit, e.domestic_balance, e.festival_advance_balance, e.unrecovered_dues,
         e.employment_status, d.name as department_name, des.title as designation_title
@@ -42,6 +42,7 @@ posRouter.get('/lookup-employee', authenticateToken, async (req: Request, res: R
         category: r.category,
         name: `${r.first_name} ${r.last_name}`.trim(),
         mobile: r.mobile,
+        profileImageUrl: r.profile_image_url || null,
         department: r.department_name,
         designation: r.designation_title,
         creditEnabled: r.credit_enabled,

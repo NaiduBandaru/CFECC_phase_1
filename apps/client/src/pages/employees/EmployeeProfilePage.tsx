@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../lib/api.js';
 import { formatISTDate, formatISTDateTime } from '../../lib/date.js';
 import { StatusBadge } from '../../components/ui/StatusBadge.js';
+import { EmployeeAvatar } from '../../components/ui/EmployeeAvatar.js';
 import { Modal } from '../../components/ui/Modal.js';
 import {
   ArrowLeft,
@@ -29,6 +31,7 @@ import {
   ShieldCheck,
   Eye,
   RotateCcw,
+  Camera,
 } from 'lucide-react';
 
 const formatCurrency = (val: number | string | undefined | null) => {
@@ -39,11 +42,62 @@ const formatCurrency = (val: number | string | undefined | null) => {
 export const EmployeeProfilePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user: currentUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState<string>('profile');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Profile photo upload state
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
+  const [photoPreviewOpen, setPhotoPreviewOpen] = useState<boolean>(false);
+  const canEditPhoto = ['SUPER_ADMIN', 'STORE_MANAGER', 'HR_PAYROLL', 'ACCOUNTS_OFFICER'].includes(
+    currentUser?.roleCode || ''
+  );
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !id) return;
+    if (file.size > 3 * 1024 * 1024) {
+      alert('Photo size must be under 3 MB.');
+      e.target.value = '';
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('photo', file);
+    try {
+      setUploadingPhoto(true);
+      const res = await api.post(`/employees/${id}/photo`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (res.data.success) {
+        fetchEmployeeProfile(id);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to upload photo');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!id || !window.confirm('Remove this employee profile picture?')) return;
+    try {
+      setUploadingPhoto(true);
+      const res = await api.delete(`/employees/${id}/photo`);
+      if (res.data.success) {
+        fetchEmployeeProfile(id);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to remove photo');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   // Credit configuration state for Tab 2
   const [creditLimitInput, setCreditLimitInput] = useState<number>(10000);
@@ -367,10 +421,35 @@ export const EmployeeProfilePage: React.FC = () => {
       {/* Header Profile Card */}
       <div className="bg-surface rounded-cfecc border border-borderLine p-6 shadow-subtle flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-center space-x-4">
-          <div className={`w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold uppercase shadow-sm text-white ${
-            isStaff ? 'bg-purple-700' : isSpecial ? 'bg-amber-600' : 'bg-navy-800'
-          }`}>
-            {emp.first_name ? emp.first_name.charAt(0) : 'M'}
+          <div className="relative group flex-shrink-0">
+            <EmployeeAvatar
+              src={emp.profile_image_url}
+              name={emp.first_name}
+              category={emp.category}
+              size="xl"
+              onClick={emp.profile_image_url ? () => setPhotoPreviewOpen(true) : canEditPhoto ? () => photoInputRef.current?.click() : undefined}
+              title={emp.profile_image_url ? 'Click to view full photo' : canEditPhoto ? 'Click to upload photo' : undefined}
+            />
+            {canEditPhoto && (
+              <>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhotoUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={() => photoInputRef.current?.click()}
+                  title={emp.profile_image_url ? 'Change Profile Photo' : 'Upload Profile Photo'}
+                  className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-primary hover:bg-primary/90 text-white border-2 border-white shadow flex items-center justify-center transition-transform hover:scale-105 disabled:opacity-60"
+                >
+                  <Camera className="w-3 h-3" />
+                </button>
+              </>
+            )}
           </div>
           <div>
             <div className="flex items-center space-x-2">
@@ -378,6 +457,16 @@ export const EmployeeProfilePage: React.FC = () => {
                 {emp.first_name} {emp.last_name !== '.' ? emp.last_name : ''}
               </h2>
               <StatusBadge status={emp.employment_status} />
+              {canEditPhoto && emp.profile_image_url && (
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={handleRemovePhoto}
+                  className="text-[10px] font-semibold text-rose-600 hover:underline ml-2"
+                >
+                  Remove Photo
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-textSecondary mt-1.5">
               <span className="font-mono font-semibold text-primary">{emp.employee_code}</span>
@@ -1672,6 +1761,33 @@ export const EmployeeProfilePage: React.FC = () => {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      {/* Member Photo Lightbox Modal */}
+      <Modal
+        isOpen={photoPreviewOpen}
+        onClose={() => setPhotoPreviewOpen(false)}
+        title={`${emp.first_name} ${emp.last_name !== '.' ? emp.last_name : ''} (${emp.employee_code})`}
+        maxWidth="sm"
+      >
+        {emp.profile_image_url && (
+          <div className="flex flex-col items-center space-y-3 p-2">
+            <img
+              src={emp.profile_image_url}
+              alt={emp.first_name}
+              className="w-64 h-64 object-cover rounded-xl border border-slate-200 shadow-md"
+            />
+            <div className="text-center text-xs text-slate-600">
+              <p className="font-bold text-navy-800">
+                {emp.first_name} {emp.last_name !== '.' ? emp.last_name : ''}
+              </p>
+              <p className="font-mono text-[11px]">
+                Code: {emp.employee_code}
+                {emp.cs_no ? ` • CS #${emp.cs_no}` : ''}
+              </p>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
