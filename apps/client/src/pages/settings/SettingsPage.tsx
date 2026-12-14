@@ -65,7 +65,8 @@ export const SettingsPage: React.FC = () => {
     status: 'DISCONNECTED' | 'SCAN_QR' | 'CONNECTING' | 'CONNECTED';
     qrCode: string | null;
     phone: string | null;
-  }>({ status: 'DISCONNECTED', qrCode: null, phone: null });
+    lastError?: string | null;
+  }>({ status: 'DISCONNECTED', qrCode: null, phone: null, lastError: null });
   const [loadingGateway, setLoadingGateway] = useState(false);
 
   useEffect(() => {
@@ -73,6 +74,17 @@ export const SettingsPage: React.FC = () => {
     fetchWaConfig();
     fetchGatewayStatus();
   }, []);
+
+  // Auto-poll gateway status every 2 seconds while connecting or waiting for QR scan
+  useEffect(() => {
+    if (gatewayStatus.status !== 'CONNECTING' && gatewayStatus.status !== 'SCAN_QR') {
+      return;
+    }
+    const timer = setInterval(() => {
+      fetchGatewayStatus();
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [gatewayStatus.status]);
 
   const fetchGatewayStatus = async () => {
     try {
@@ -85,10 +97,10 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleConnectGateway = async () => {
+  const handleConnectGateway = async (forceReset = false) => {
     try {
       setLoadingGateway(true);
-      const res = await api.post('/whatsapp/gateway/connect');
+      const res = await api.post('/whatsapp/gateway/connect', { forceReset });
       if (res.data.success) {
         setGatewayStatus(res.data.data);
       }
@@ -455,17 +467,60 @@ export const SettingsPage: React.FC = () => {
                     <span>Unlink Phone</span>
                   </button>
                 ) : (
-                  <button
-                    onClick={handleConnectGateway}
-                    disabled={loadingGateway}
-                    className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition shadow-sm"
-                  >
-                    <QrCode className="w-4 h-4" />
-                    <span>{loadingGateway ? 'Starting...' : 'Link Store WhatsApp (Scan QR)'}</span>
-                  </button>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      onClick={() => handleConnectGateway(gatewayStatus.status === 'CONNECTING')}
+                      disabled={loadingGateway}
+                      className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition shadow-sm"
+                    >
+                      <QrCode className="w-4 h-4" />
+                      <span>
+                        {loadingGateway
+                          ? 'Starting...'
+                          : gatewayStatus.status === 'CONNECTING' || gatewayStatus.status === 'SCAN_QR'
+                          ? 'Generate Fresh QR'
+                          : 'Link Store WhatsApp (Scan QR)'}
+                      </span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
+
+            {/* Connecting / Generating QR Code Spinner */}
+            {gatewayStatus.status === 'CONNECTING' && (
+              <div className="mt-5 p-5 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-4 shadow-sm">
+                <div className="flex items-center space-x-3">
+                  <RefreshCw className="w-5 h-5 text-emerald-600 animate-spin flex-shrink-0" />
+                  <div>
+                    <p className="text-xs font-bold text-navy-800">Connecting to WhatsApp &amp; Generating QR Code...</p>
+                    <p className="text-[11px] text-textSecondary mt-0.5">
+                      This usually takes 2–5 seconds. The QR code will appear automatically here.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleConnectGateway(true)}
+                  disabled={loadingGateway}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Reset Session
+                </button>
+              </div>
+            )}
+
+            {/* Error Notice when Disconnected with Error */}
+            {gatewayStatus.status === 'DISCONNECTED' && gatewayStatus.lastError && (
+              <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between">
+                <span>Last gateway status: {gatewayStatus.lastError}</span>
+                <button
+                  onClick={() => handleConnectGateway(true)}
+                  className="font-bold text-amber-900 hover:underline ml-3"
+                >
+                  Retry with Fresh QR
+                </button>
+              </div>
+            )}
 
             {/* QR Code Display when ready */}
             {gatewayStatus.status === 'SCAN_QR' && gatewayStatus.qrCode && (

@@ -31,8 +31,9 @@ whatsappRouter.get('/gateway/status', authenticateToken, async (_req: Request, r
 /**
  * Start or Request New Gateway Pairing QR Code
  */
-whatsappRouter.post('/gateway/connect', authenticateToken, requireRole('SUPER_ADMIN'), async (_req: Request, res: Response) => {
-  await baileysGateway.initialize();
+whatsappRouter.post('/gateway/connect', authenticateToken, requireRole('SUPER_ADMIN'), async (req: Request, res: Response) => {
+  const forceReset = Boolean(req.body?.forceReset);
+  await baileysGateway.initialize(forceReset);
   const status = baileysGateway.getStatus();
   return res.json({ success: true, message: 'Gateway initialization triggered', data: status });
 });

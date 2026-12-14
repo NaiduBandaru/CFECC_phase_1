@@ -22,7 +22,9 @@ class BaileysGatewayService {
   private qrCodeDataUrl: string | null = null;
   private connectionStatus: WhatsAppConnectionStatus = 'DISCONNECTED';
   private connectedPhone: string | null = null;
+  private lastError: string | null = null;
   private isInitializing: boolean = false;
+  private reconnectTimer: NodeJS.Timeout | null = null;
 
   constructor() {
     if (!fs.existsSync(AUTH_DIR)) {
@@ -35,26 +37,79 @@ class BaileysGatewayService {
       status: this.connectionStatus,
       qrCode: this.qrCodeDataUrl,
       phone: this.connectedPhone,
+      lastError: this.lastError,
     };
   }
 
-  public async initialize(): Promise<void> {
+  private clearAuthDir() {
+    if (fs.existsSync(AUTH_DIR)) {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      fs.mkdirSync(AUTH_DIR, { recursive: true });
+    }
+  }
+
+  private cleanupSocket() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.socket) {
+      try {
+        this.socket.ev.removeAllListeners('connection.update');
+        this.socket.ev.removeAllListeners('creds.update');
+        this.socket.end(undefined);
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.socket = null;
+    }
+  }
+
+  public async initialize(forceReset = false): Promise<void> {
+    if (forceReset) {
+      this.cleanupSocket();
+      this.clearAuthDir();
+      this.isInitializing = false;
+      this.connectionStatus = 'DISCONNECTED';
+      this.qrCodeDataUrl = null;
+      this.connectedPhone = null;
+      this.lastError = null;
+    }
+
     if (this.isInitializing || this.connectionStatus === 'CONNECTED') {
       return;
     }
 
+    this.cleanupSocket();
     this.isInitializing = true;
     this.connectionStatus = 'CONNECTING';
+    this.lastError = null;
 
     try {
       const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-      const { version } = await fetchLatestBaileysVersion();
+
+      // Guard against slow/hanging version check with a 4s timeout fallback
+      let waVersion: [number, number, number] | undefined;
+      try {
+        const versionResult = await Promise.race([
+          fetchLatestBaileysVersion(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+        ]);
+        if (versionResult && 'version' in versionResult) {
+          waVersion = versionResult.version;
+        }
+      } catch {
+        // Fallback to Baileys bundled default version
+      }
 
       this.socket = makeWASocket({
-        version,
+        ...(waVersion ? { version: waVersion } : {}),
         auth: state,
         printQRInTerminal: false,
         syncFullHistory: false,
+        connectTimeoutMs: 20000,
+        qrTimeout: 45000,
+        defaultQueryTimeoutMs: 20000,
       });
 
       this.socket.ev.on('creds.update', saveCreds);
@@ -66,6 +121,8 @@ class BaileysGatewayService {
           try {
             this.qrCodeDataUrl = await QRCode.toDataURL(qr, { width: 300, margin: 2 });
             this.connectionStatus = 'SCAN_QR';
+            this.isInitializing = false;
+            this.lastError = null;
             console.log('[WhatsApp Gateway] 📲 New QR code ready for scanning in Settings.');
           } catch (err) {
             console.error('[WhatsApp Gateway] Error generating QR code image:', err);
@@ -73,26 +130,38 @@ class BaileysGatewayService {
         }
 
         if (connection === 'close') {
-          const shouldReconnect =
-            (lastDisconnect?.error as any)?.output?.statusCode !== DisconnectReason.loggedOut;
+          const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
+          const reasonMsg = lastDisconnect?.error?.message || 'Connection closed';
+          const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+          const isRestartRequired = statusCode === DisconnectReason.restartRequired;
+          const shouldReconnect = !isLoggedOut;
 
-          this.connectionStatus = 'DISCONNECTED';
+          if (isLoggedOut) {
+            this.clearAuthDir();
+          }
+
+          this.connectionStatus = isRestartRequired ? 'CONNECTING' : 'DISCONNECTED';
           this.qrCodeDataUrl = null;
           this.connectedPhone = null;
           this.socket = null;
           this.isInitializing = false;
+          this.lastError = isRestartRequired ? null : reasonMsg;
 
           console.log(
-            `[WhatsApp Gateway] ⚠️ Connection closed. Reason: ${lastDisconnect?.error?.message}. Reconnect: ${shouldReconnect}`
+            `[WhatsApp Gateway] ⚠️ Connection closed (${statusCode ?? 'unknown'}). Reason: ${reasonMsg}. Reconnect: ${shouldReconnect}`
           );
 
           if (shouldReconnect) {
-            setTimeout(() => this.initialize(), 5000);
+            const delay = isRestartRequired ? 1000 : 4000;
+            this.reconnectTimer = setTimeout(() => {
+              this.initialize();
+            }, delay);
           }
         } else if (connection === 'open') {
           this.connectionStatus = 'CONNECTED';
           this.qrCodeDataUrl = null;
           this.isInitializing = false;
+          this.lastError = null;
 
           const rawJid = this.socket?.user?.id || '';
           this.connectedPhone = rawJid.split(':')[0] || rawJid.split('@')[0];
@@ -100,9 +169,10 @@ class BaileysGatewayService {
           console.log(`[WhatsApp Gateway] ✅ Connected successfully as +${this.connectedPhone}!`);
         }
       });
-    } catch (err) {
+    } catch (err: any) {
       this.isInitializing = false;
       this.connectionStatus = 'DISCONNECTED';
+      this.lastError = err?.message || 'Failed to initialize WhatsApp gateway';
       console.error('[WhatsApp Gateway Initialization Error]:', err);
     }
   }
