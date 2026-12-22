@@ -995,3 +995,94 @@ employeesRouter.delete(
     }
   }
 );
+
+// Update 10-Head Cooperative Recovery & Deduction Fields (FoxPro OTHENT / Master Change)
+employeesRouter.put(
+  '/:id/recovery-heads',
+  authenticateToken,
+  requireRole('SUPER_ADMIN', 'ACCOUNTS_OFFICER', 'HR_PAYROLL', 'STORE_MANAGER'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const employeeId = parseInt(String(req.params.id), 10);
+      if (isNaN(employeeId)) {
+        return res.status(400).json({ success: false, message: 'Invalid employee ID' });
+      }
+
+      const {
+        miscDeductions = 0,
+        festivalAdvanceBalance = 0,
+        festivalMonthYear = null,
+        thriftDeposit = 0,
+        additionalShares = 0,
+        unrecoveredDues = 0,
+        couponAmount = 0,
+        directReceiptPayments = 0,
+        domesticBalance = 0,
+        oldDomesticBalance = 0,
+      } = req.body;
+
+      const empRes = await executeRawSql(
+        `SELECT id, credit_limit, current_outstanding FROM employees WHERE id = $1 LIMIT 1;`,
+        [employeeId]
+      );
+      if (!empRes.rows || empRes.rows.length === 0) {
+        return res.status(404).json({ success: false, message: 'Employee not found' });
+      }
+
+      const creditLimit = parseFloat(empRes.rows[0].credit_limit || '0');
+      const currentOutstanding = parseFloat(empRes.rows[0].current_outstanding || '0');
+      const unrec = parseFloat(unrecoveredDues) || 0;
+      const recpay = parseFloat(directReceiptPayments) || 0;
+      // FoxPro credit formula: eligi - billamt - unrec + recpay
+      const newAvailableCredit = Math.max(0, creditLimit - currentOutstanding - unrec + recpay);
+
+      await executeRawSql(
+        `UPDATE employees SET
+          misc_deductions = $1,
+          festival_advance_balance = $2,
+          festival_month_year = $3,
+          thrift_deposit = $4,
+          additional_shares = $5,
+          unrecovered_dues = $6,
+          coupon_amount = $7,
+          direct_receipt_payments = $8,
+          domestic_balance = $9,
+          old_domestic_balance = $10,
+          available_credit = $11,
+          updated_at = NOW()
+        WHERE id = $12;`,
+        [
+          parseFloat(miscDeductions) || 0,
+          parseFloat(festivalAdvanceBalance) || 0,
+          festivalMonthYear || null,
+          parseFloat(thriftDeposit) || 0,
+          parseFloat(additionalShares) || 0,
+          unrec,
+          parseFloat(couponAmount) || 0,
+          recpay,
+          parseFloat(domesticBalance) || 0,
+          parseFloat(oldDomesticBalance) || 0,
+          newAvailableCredit,
+          employeeId,
+        ]
+      );
+
+      await logAudit({
+        userId: req.user?.id,
+        action: 'UPDATE_RECOVERY_HEADS',
+        entity: 'EMPLOYEE',
+        entityId: String(employeeId),
+        newValues: req.body,
+        ipAddress: req.ip,
+      });
+
+      return res.json({
+        success: true,
+        message: '10-Head recovery & deduction balances updated successfully',
+        availableCredit: newAvailableCredit,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

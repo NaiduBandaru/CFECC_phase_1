@@ -24,4 +24,5 @@ coverage
 **/backups/*.sql
 **/backups/*.gz
 !**/backups/.gitkeep
+store_data_final
 

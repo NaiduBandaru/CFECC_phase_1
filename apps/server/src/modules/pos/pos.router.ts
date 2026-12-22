@@ -161,6 +161,7 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       paymentMode = 'EMPLOYEE_CREDIT', // 'EMPLOYEE_CREDIT', 'CASH', 'UPI', 'SPLIT'
       notes,
       couponAmount = 0,
+      allowCreditOverride = false,
     } = req.body;
 
     if (!items || items.length === 0) {
@@ -215,10 +216,22 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       }
 
       const availableCredit = parseFloat(employeeData.available_credit);
-      if (totalAmount > availableCredit) {
+      if (totalAmount > availableCredit && !allowCreditOverride) {
         return res.status(400).json({
           success: false,
+          code: 'CREDIT_LIMIT_EXCEEDED',
           message: `Insufficient store credit. Bill amount (₹${totalAmount.toFixed(2)}) exceeds available credit (₹${availableCredit.toFixed(2)}).`,
+        });
+      }
+
+      if (totalAmount > availableCredit && allowCreditOverride) {
+        await logAudit({
+          userId: req.user?.id,
+          action: 'CREDIT_LIMIT_OVERRIDE',
+          entity: 'EMPLOYEE',
+          entityId: String(employeeId),
+          newValues: { totalAmount, availableCredit, employeeCode: employeeData.employee_code },
+          ipAddress: req.ip,
         });
       }
     }

@@ -84,6 +84,33 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
     }
   };
 
+  const [isClosingMonth, setIsClosingMonth] = useState(false);
+
+  const handleMonthEndClose = async () => {
+    const now = new Date();
+    const defaultCode = `${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+    const monthCode = window.prompt(
+      'FOXPRO MONTH-END CLOSE (MONEND):\nThis will archive all active members\' 10-head balances to Recovery History and reset monthly store bill counters to 0.\n\nEnter Month Code (MMYYYY):',
+      defaultCode
+    );
+    if (!monthCode || !/^\d{6}$/.test(monthCode.trim())) {
+      if (monthCode !== null) alert('Invalid Month Code. Please enter 6 digits in MMYYYY format (e.g. 122026).');
+      return;
+    }
+    try {
+      setIsClosingMonth(true);
+      const res = await api.post('/payroll/month-end-close', { monthCode: monthCode.trim() });
+      if (res.data.success) {
+        alert(res.data.message);
+        if (selectedPeriodId) fetchPayrollEntries(selectedPeriodId);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Month-End Close failed');
+    } finally {
+      setIsClosingMonth(false);
+    }
+  };
+
   useEffect(() => {
     if (selectedPeriodId) {
       fetchPayrollEntries(selectedPeriodId);
@@ -610,6 +637,16 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
                 >
                   <MessageSquare className="w-3.5 h-3.5 text-white" />
                   <span>{waBulkSending ? 'Sending...' : 'WhatsApp Slips'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleMonthEndClose}
+                  disabled={isClosingMonth}
+                  className="flex items-center justify-center space-x-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 shadow-subtle whitespace-nowrap h-9"
+                  title="FoxPro Month-End Job: Archive 10-head balances to Recovery History and reset monthly bill counters"
+                >
+                  <span>{isClosingMonth ? 'Closing Month...' : 'Month-End Close'}</span>
                 </button>
               </div>
             </div>

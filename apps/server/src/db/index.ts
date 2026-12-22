@@ -831,6 +831,14 @@ async function ensureTablesCreated() {
     ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS igst_amount NUMERIC(12, 2) DEFAULT 0.00;
 
     -- High-Performance Dashboard & Reporting Indexes
+    CREATE TABLE IF NOT EXISTS daily_stock_valuations (
+      id SERIAL PRIMARY KEY,
+      valuation_date DATE NOT NULL UNIQUE,
+      stock_value NUMERIC(14, 2) DEFAULT 0.00 NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_daily_stkval_date ON daily_stock_valuations(valuation_date DESC);
+
     CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_purchase_orders_order_date ON purchase_orders(order_date DESC);
     CREATE INDEX IF NOT EXISTS idx_payments_payment_date ON payments(payment_date DESC);

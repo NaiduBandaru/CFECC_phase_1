@@ -857,3 +857,184 @@ payrollRouter.get('/recovery-records', authenticateToken, async (req: Request, r
     next(err);
   }
 });
+
+// 7. FoxPro Category-Split Payroll Export (SUPDATA for M Staff / NMDATA for NM Staff)
+payrollRouter.get('/export-category-split', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const { periodId, category = 'M_STAFF', format = 'csv' } = req.query;
+    const isMStaff = category === 'M_STAFF' || category === 'STAFF' || category === '1';
+    const catFilter = isMStaff ? `e.category = 'STAFF'` : `e.category != 'STAFF'`;
+
+    let rows: any[] = [];
+    if (periodId) {
+      const result = await executeRawSql(`
+        SELECT
+          e.employee_code,
+          e.cs_no,
+          CASE WHEN e.category = 'STAFF' THEN '1' ELSE '2' END as foxpro_cat,
+          TRIM(CONCAT(e.first_name, ' ', COALESCE(NULLIF(e.last_name, '.'), ''))) as full_name,
+          GREATEST(0, COALESCE(pe.total_store_deduction, 0)) as deduction
+        FROM payroll_entries pe
+        JOIN employees e ON pe.employee_id = e.id
+        WHERE pe.payroll_period_id = ${parseInt(String(periodId), 10)}
+          AND ${catFilter}
+        ORDER BY e.employee_code ASC;
+      `);
+      rows = result.rows || [];
+    } else {
+      // Live calculation from active employees
+      const result = await executeRawSql(`
+        SELECT
+          e.employee_code,
+          e.cs_no,
+          CASE WHEN e.category = 'STAFF' THEN '1' ELSE '2' END as foxpro_cat,
+          TRIM(CONCAT(e.first_name, ' ', COALESCE(NULLIF(e.last_name, '.'), ''))) as full_name,
+          GREATEST(0,
+            COALESCE(e.current_outstanding, 0) +
+            COALESCE(e.domestic_balance, 0) +
+            COALESCE(e.old_domestic_balance, 0) +
+            COALESCE(e.festival_advance_balance, 0) +
+            COALESCE(e.misc_deductions, 0) +
+            COALESCE(e.unrecovered_dues, 0) +
+            COALESCE(e.additional_shares, 0) +
+            COALESCE(e.thrift_deposit, 0) -
+            COALESCE(e.coupon_amount, 0) -
+            COALESCE(e.direct_receipt_payments, 0)
+          ) as deduction
+        FROM employees e
+        WHERE e.employment_status = 'ACTIVE' AND ${catFilter}
+        ORDER BY e.employee_code ASC;
+      `);
+      rows = result.rows || [];
+    }
+
+    const now = new Date();
+    const mmyy = `${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getFullYear()).slice(-2)}`;
+    const prefix = isMStaff ? 'SUP' : 'NM';
+
+    if (format === 'sdf') {
+      // FoxPro SDF Fixed-Width Format (EMPCODE(8) + CAT(1) + CSNO(4) + DEDUCTION(10.2))
+      const lines = rows.map((r: any) => {
+        const emp = String(r.employee_code || '').padEnd(8, ' ').slice(0, 8);
+        const cat = String(r.foxpro_cat || '2').slice(0, 1);
+        const cs = String(r.cs_no || '0').padStart(4, ' ').slice(0, 4);
+        const ded = parseFloat(r.deduction || 0).toFixed(2).padStart(10, ' ');
+        return `${emp}${cat}${cs}${ded}`;
+      });
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${prefix}${mmyy}.DAT"`);
+      return res.send(lines.join('\r\n'));
+    }
+
+    const csvHeader = 'EMPCODE,CATEGORY,CSNO,NAME,DEDUCTION';
+    const csvRows = rows.map((r: any) =>
+      `"${r.employee_code}","${isMStaff ? 'M Staff' : 'NM Staff'}","${r.cs_no || ''}","${(r.full_name || '').replace(/"/g, '""')}",${parseFloat(r.deduction || 0).toFixed(2)}`
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${prefix}DATA_${mmyy}.csv"`);
+    return res.send([csvHeader, ...csvRows].join('\n'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 8. FoxPro Month-End Close Job (MONEND: Archive to STRDED & Reset Monthly Counters)
+payrollRouter.post(
+  '/month-end-close',
+  authenticateToken,
+  requireRole('SUPER_ADMIN', 'ACCOUNTS_OFFICER'),
+  async (req: Request, res: Response, next) => {
+    try {
+      const now = new Date();
+      const defaultMonthCode = `${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+      const monthCode = String(req.body?.monthCode || defaultMonthCode).replace(/[^0-9]/g, '').slice(0, 6);
+
+      if (monthCode.length !== 6) {
+        return res.status(400).json({ success: false, message: 'monthCode must be in MMYYYY format (e.g. 122026)' });
+      }
+
+      // 1. Archive all active employees' 10-head balances into historical_recovery_records
+      const empRes = await executeRawSql(`
+        SELECT
+          employee_code, cs_no,
+          TRIM(CONCAT(first_name, ' ', COALESCE(NULLIF(last_name, '.'), ''))) as full_name,
+          category, grade,
+          share_capital, cum_thrift, credit_limit,
+          current_outstanding, domestic_balance, old_domestic_balance,
+          festival_advance_balance, festival_month_year, misc_deductions,
+          unrecovered_dues, additional_shares, thrift_deposit,
+          coupon_amount, direct_receipt_payments
+        FROM employees
+        WHERE employment_status = 'ACTIVE';
+      `);
+
+      const emps = empRes.rows || [];
+      let archivedCount = 0;
+
+      // Remove existing archive for this monthCode if re-running cleanly
+      await executeRawSql(`DELETE FROM historical_recovery_records WHERE month_code = $1;`, [monthCode]);
+
+      for (const e of emps) {
+        const billamt = parseFloat(e.current_outstanding || 0);
+        const domestic = parseFloat(e.domestic_balance || 0);
+        const olddome = parseFloat(e.old_domestic_balance || 0);
+        const fest = parseFloat(e.festival_advance_balance || 0);
+        const misc = parseFloat(e.misc_deductions || 0);
+        const unrec = parseFloat(e.unrecovered_dues || 0);
+        const addshare = parseFloat(e.additional_shares || 0);
+        const thrift = parseFloat(e.thrift_deposit || 0);
+        const coup = parseFloat(e.coupon_amount || 0);
+        const recpay = parseFloat(e.direct_receipt_payments || 0);
+        const totalDed = billamt + domestic + olddome + fest + misc + unrec + addshare + thrift - coup - recpay;
+
+        await executeRawSql(
+          `INSERT INTO historical_recovery_records (
+            month_code, employee_code, cs_no, employee_name, category, grade,
+            share_capital, cum_thrift, credit_limit, bill_amt, domestic, old_domestic,
+            festival, fest_mmyy, misc_ded, unrec, add_share, thrift,
+            coupon_amt, rec_pay, total_deduction
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21);`,
+          [
+            monthCode, e.employee_code, e.cs_no || null, e.full_name, e.category || 'WORKER', e.grade || 'NM',
+            parseFloat(e.share_capital || 0), parseFloat(e.cum_thrift || 0), parseFloat(e.credit_limit || 0),
+            billamt, domestic, olddome, fest, e.festival_month_year || null,
+            misc, unrec, addshare, thrift, coup, recpay, totalDed,
+          ]
+        );
+        archivedCount++;
+      }
+
+      // 2. Reset monthly counters on employees (FoxPro: billamt=0, coupamt=0, unrec=0, recpay=0)
+      await executeRawSql(`
+        UPDATE employees
+        SET
+          current_month_bills = 0.00,
+          current_outstanding = 0.00,
+          coupon_amount = 0.00,
+          unrecovered_dues = 0.00,
+          direct_receipt_payments = 0.00,
+          available_credit = credit_limit,
+          updated_at = NOW()
+        WHERE employment_status = 'ACTIVE';
+      `);
+
+      await logAudit({
+        userId: req.user?.id,
+        action: 'MONTH_END_CLOSE',
+        entity: 'PAYROLL',
+        entityId: monthCode,
+        newValues: { monthCode, archivedCount },
+        ipAddress: req.ip,
+      });
+
+      return res.json({
+        success: true,
+        message: `Month-End Close (${monthCode}) completed: ${archivedCount} member records archived to Recovery History and monthly store balances reset.`,
+        archivedCount,
+        monthCode,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

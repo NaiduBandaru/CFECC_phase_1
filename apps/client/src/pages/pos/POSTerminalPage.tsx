@@ -76,6 +76,7 @@ export const POSTerminalPage: React.FC = () => {
   const [couponAmount, setCouponAmount] = useState<string>('');
   const [isCheckingOut, setIsCheckingOut] = useState<boolean>(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [allowCreditOverride, setAllowCreditOverride] = useState<boolean>(false);
   const [justScannedCode, setJustScannedCode] = useState<string | null>(null);
 
   // Live Terminal Clock & Fullscreen State
@@ -581,7 +582,7 @@ export const POSTerminalPage: React.FC = () => {
   // Checkout execution
   const handleCheckout = async () => {
     if (cart.length === 0) return;
-    if (isCreditExceeded) {
+    if (isCreditExceeded && !allowCreditOverride) {
       setCheckoutError(
         `Order payable amount (₹${netPayable.toFixed(2)}) exceeds available credit limit (₹${availableCreditNum.toFixed(2)}).`
       );
@@ -598,6 +599,7 @@ export const POSTerminalPage: React.FC = () => {
         customerMobile: selectedEmployee?.mobile || null,
         paymentMode,
         couponAmount: couponNumeric,
+        allowCreditOverride: isCreditExceeded && allowCreditOverride,
         items: cart.map((c) => ({
           itemId: c.itemId,
           quantity: c.quantity,
@@ -625,6 +627,7 @@ export const POSTerminalPage: React.FC = () => {
         // Reset Cart, Tender & Coupon
         setCart([]);
         setSelectedEmployee(null);
+        setAllowCreditOverride(false);
         setCashTendered('');
         setCouponAmount('');
         fetchInitialCatalog();
@@ -1450,11 +1453,22 @@ export const POSTerminalPage: React.FC = () => {
 
             {/* Exceeded Warning */}
             {isCreditExceeded && (
-              <div className="p-2 bg-rose-50 border border-rose-300 text-rose-800 text-[11px] rounded-lg flex items-center space-x-1.5">
-                <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
-                <span>
-                  Order payable amount (₹{netPayable.toFixed(2)}) exceeds available credit of ₹{availableCreditNum.toFixed(2)}. Switch tender to Cash or UPI.
-                </span>
+              <div className="p-2.5 bg-rose-50 border border-rose-300 text-rose-800 text-[11px] rounded-lg space-y-2">
+                <div className="flex items-start space-x-1.5">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600 mt-0.5" />
+                  <span>
+                    Bill amount (₹{netPayable.toFixed(2)}) exceeds available credit (₹{availableCreditNum.toFixed(2)}). Switch tender to Cash/UPI or authorize override.
+                  </span>
+                </div>
+                <label className="flex items-center space-x-2 pt-1 border-t border-rose-200 cursor-pointer select-none font-bold text-rose-900">
+                  <input
+                    type="checkbox"
+                    checked={allowCreditOverride}
+                    onChange={(e) => setAllowCreditOverride(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded text-rose-600"
+                  />
+                  <span>Allowable for more? (Supervisor Credit Override)</span>
+                </label>
               </div>
             )}
 
@@ -1469,7 +1483,7 @@ export const POSTerminalPage: React.FC = () => {
             <button
               type="button"
               onClick={handleCheckout}
-              disabled={cart.length === 0 || isCheckingOut || isCreditExceeded}
+              disabled={cart.length === 0 || isCheckingOut || (isCreditExceeded && !allowCreditOverride)}
               className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md hover:shadow-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center space-x-2 active:scale-[0.99]"
             >
               {isCheckingOut ? (

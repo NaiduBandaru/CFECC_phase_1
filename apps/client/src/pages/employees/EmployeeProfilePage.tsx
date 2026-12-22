@@ -130,6 +130,56 @@ export const EmployeeProfilePage: React.FC = () => {
     }
   };
 
+  // 10-Head Recovery Balances (FoxPro OTHENT / Master Change)
+  const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
+  const [savingRecovery, setSavingRecovery] = useState(false);
+  const [recoveryForm, setRecoveryForm] = useState({
+    miscDeductions: 0,
+    festivalAdvanceBalance: 0,
+    festivalMonthYear: '',
+    thriftDeposit: 0,
+    additionalShares: 0,
+    unrecoveredDues: 0,
+    couponAmount: 0,
+    directReceiptPayments: 0,
+    domesticBalance: 0,
+    oldDomesticBalance: 0,
+  });
+
+  const openRecoveryModal = () => {
+    const o = data?.overview || {};
+    setRecoveryForm({
+      miscDeductions: parseFloat(o.misc_deductions || '0'),
+      festivalAdvanceBalance: parseFloat(o.festival_advance_balance || '0'),
+      festivalMonthYear: o.festival_month_year || '',
+      thriftDeposit: parseFloat(o.thrift_deposit || '0'),
+      additionalShares: parseFloat(o.additional_shares || '0'),
+      unrecoveredDues: parseFloat(o.unrecovered_dues || '0'),
+      couponAmount: parseFloat(o.coupon_amount || '0'),
+      directReceiptPayments: parseFloat(o.direct_receipt_payments || '0'),
+      domesticBalance: parseFloat(o.domestic_balance || '0'),
+      oldDomesticBalance: parseFloat(o.old_domestic_balance || '0'),
+    });
+    setIsRecoveryModalOpen(true);
+  };
+
+  const handleSaveRecoveryHeads = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id) return;
+    try {
+      setSavingRecovery(true);
+      const res = await api.put(`/employees/${id}/recovery-heads`, recoveryForm);
+      if (res.data.success) {
+        setIsRecoveryModalOpen(false);
+        fetchEmployeeProfile(id);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update recovery heads');
+    } finally {
+      setSavingRecovery(false);
+    }
+  };
+
   // Edit Personal & Cooperative Member Details Modal
   const [isEditPersonalModalOpen, setIsEditPersonalModalOpen] = useState(false);
   const [personalForm, setPersonalForm] = useState({
@@ -971,15 +1021,25 @@ export const EmployeeProfilePage: React.FC = () => {
                   </label>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleUpdateCredit}
-                  disabled={isUpdatingCredit}
-                  className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-subtle transition-all disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{isUpdatingCredit ? 'Saving Changes...' : 'Save Credit Settings'}</span>
-                </button>
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={openRecoveryModal}
+                    className="flex items-center space-x-1.5 px-4 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all"
+                  >
+                    <Edit className="w-3.5 h-3.5" />
+                    <span>Edit 10-Head Recovery Balances</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleUpdateCredit}
+                    disabled={isUpdatingCredit}
+                    className="flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-subtle transition-all disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isUpdatingCredit ? 'Saving Changes...' : 'Save Credit Settings'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1788,6 +1848,65 @@ export const EmployeeProfilePage: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* 10-Head Recovery Balances Modal (FoxPro Master Change / OTHENT) */}
+      <Modal
+        isOpen={isRecoveryModalOpen}
+        onClose={() => setIsRecoveryModalOpen(false)}
+        title="Edit 10-Head Recovery & Deduction Balances"
+        maxWidth="lg"
+      >
+        <form onSubmit={handleSaveRecoveryHeads} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Misc Deductions (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.miscDeductions} onChange={(e) => setRecoveryForm({ ...recoveryForm, miscDeductions: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Festival Advance (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.festivalAdvanceBalance} onChange={(e) => setRecoveryForm({ ...recoveryForm, festivalAdvanceBalance: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Festival MMYY</label>
+              <input type="text" maxLength={4} value={recoveryForm.festivalMonthYear} onChange={(e) => setRecoveryForm({ ...recoveryForm, festivalMonthYear: e.target.value })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" placeholder="e.g. 1026" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Thrift Deposit (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.thriftDeposit} onChange={(e) => setRecoveryForm({ ...recoveryForm, thriftDeposit: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Additional Shares (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.additionalShares} onChange={(e) => setRecoveryForm({ ...recoveryForm, additionalShares: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Unrecovered Dues (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.unrecoveredDues} onChange={(e) => setRecoveryForm({ ...recoveryForm, unrecoveredDues: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Coupon Balance (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.couponAmount} onChange={(e) => setRecoveryForm({ ...recoveryForm, couponAmount: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Bank / Direct Paid (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.directReceiptPayments} onChange={(e) => setRecoveryForm({ ...recoveryForm, directReceiptPayments: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Domestic (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.domesticBalance} onChange={(e) => setRecoveryForm({ ...recoveryForm, domesticBalance: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold text-textSecondary mb-1">Old Domestic (₹)</label>
+              <input type="number" step="0.01" value={recoveryForm.oldDomesticBalance} onChange={(e) => setRecoveryForm({ ...recoveryForm, oldDomesticBalance: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-1.5 border border-borderLine rounded-lg font-mono" />
+            </div>
+          </div>
+          <div className="flex justify-end space-x-2 pt-3 border-t border-borderLine">
+            <button type="button" onClick={() => setIsRecoveryModalOpen(false)} className="px-4 py-2 rounded-lg border border-borderLine font-semibold text-textSecondary">Cancel</button>
+            <button type="submit" disabled={savingRecovery} className="px-4 py-2 rounded-lg bg-primary text-white font-bold">
+              {savingRecovery ? 'Saving...' : 'Save Recovery Balances'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

@@ -26,6 +26,7 @@ import {
   GstItcReportItem,
 } from '../../types/index.js';
 import { Gstr3bSlabReport } from './Gstr3bSlabReport.js';
+import { FoxProRegistersTab } from './FoxProRegistersTab.js';
 
 const formatCurrency = (val: number | string | undefined | null) => {
   const num = parseFloat((val ?? 0).toString());
@@ -36,7 +37,7 @@ export const ReportsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as any) || 'purchases';
 
-  const [activeReport, setActiveReport] = useState<'outstanding' | 'inventory' | 'sales' | 'purchases'>(
+  const [activeReport, setActiveReport] = useState<'outstanding' | 'inventory' | 'sales' | 'purchases' | 'foxpro'>(
     initialTab === 'purchases' ? 'purchases' : initialTab
   );
 
@@ -150,7 +151,7 @@ export const ReportsPage: React.FC = () => {
   // Sync tab with URL
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab && ['outstanding', 'inventory', 'sales', 'purchases'].includes(tab)) {
+    if (tab && ['outstanding', 'inventory', 'sales', 'purchases', 'foxpro'].includes(tab)) {
       setActiveReport(tab as any);
     }
   }, [searchParams]);
@@ -239,7 +240,7 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
-  const handleTabChange = (tab: 'outstanding' | 'inventory' | 'sales' | 'purchases') => {
+  const handleTabChange = (tab: 'outstanding' | 'inventory' | 'sales' | 'purchases' | 'foxpro') => {
     setActiveReport(tab);
     setSearchParams({ tab });
   };
@@ -448,7 +449,25 @@ export const ReportsPage: React.FC = () => {
           </div>
           <p className="text-[11px] text-textSecondary mt-1">Breakdown by cash, UPI, credit & top moving items</p>
         </button>
+
+        {/* 5. FoxPro Store Registers */}
+        <button
+          onClick={() => handleTabChange('foxpro')}
+          className={`p-4 rounded-cfecc border text-left transition-all ${
+            activeReport === 'foxpro'
+              ? 'bg-blue-50/70 border-primary shadow-subtle ring-1 ring-primary/20'
+              : 'bg-surface border-borderLine hover:bg-slate-50'
+          }`}
+        >
+          <div className="flex items-center space-x-2">
+            <FileSpreadsheet className={`w-4 h-4 ${activeReport === 'foxpro' ? 'text-primary' : 'text-textSecondary'}`} />
+            <h3 className="font-bold text-navy-800 text-xs">FoxPro Store Registers</h3>
+          </div>
+          <p className="text-[11px] text-textSecondary mt-1">Daily sales, item profit, member list &amp; dual-batch stock</p>
+        </button>
       </div>
+
+      {activeReport === 'foxpro' && <FoxProRegistersTab />}
 
       {/* ========================================================================= */}
       {/* SECTION: PURCHASE & PROCUREMENT ALL REPORTS                               */}

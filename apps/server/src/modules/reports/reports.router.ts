@@ -392,4 +392,314 @@ reportsRouter.get('/gst-slab-summary', authenticateToken, async (req: Request, r
   }
 });
 
+// 10. FoxPro Daily Sales Register (dlysale)
+reportsRouter.get('/foxpro/daily-sales', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const dateStr = (req.query.date as string) || new Date().toISOString().slice(0, 10);
+    const safeDate = dateStr.replace(/[^0-9-]/g, '');
+
+    const result = await executeRawSql(`
+      SELECT
+        s.id,
+        s.invoice_number,
+        s.sale_type,
+        s.payment_mode,
+        s.payment_status,
+        s.total_amount,
+        s.tax_amount,
+        s.created_at,
+        e.employee_code,
+        e.cs_no,
+        COALESCE(NULLIF(TRIM(CONCAT(e.first_name, ' ', COALESCE(NULLIF(e.last_name, '.'), ''))), ''), s.customer_name) as member_name
+      FROM sales s
+      LEFT JOIN employees e ON s.employee_id = e.id
+      WHERE DATE(s.created_at AT TIME ZONE 'Asia/Kolkata') = '${safeDate}'
+      ORDER BY s.id ASC;
+    `);
+
+    const rows = result.rows || [];
+    const activeBills = rows.filter((r: any) => r.payment_status !== 'CANCELLED');
+    const totalAmount = activeBills.reduce((acc: number, r: any) => acc + parseFloat(r.total_amount || 0), 0);
+
+    return res.json({
+      success: true,
+      date: safeDate,
+      data: rows,
+      summary: {
+        totalBills: rows.length,
+        activeBills: activeBills.length,
+        cancelledBills: rows.length - activeBills.length,
+        totalAmount,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 11. FoxPro Item-wise Sales & Profit Analysis (itsale / itemsale)
+reportsRouter.get('/foxpro/item-wise-sales', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const fromDate = ((req.query.fromDate as string) || today).replace(/[^0-9-]/g, '');
+    const toDate = ((req.query.toDate as string) || today).replace(/[^0-9-]/g, '');
+    const itemCode = ((req.query.itemCode as string) || '').replace(/'/g, "''").trim();
+
+    const itemFilter = itemCode ? `AND LOWER(i.item_code) = LOWER('${itemCode}')` : '';
+
+    const result = await executeRawSql(`
+      SELECT
+        i.id as item_id,
+        i.item_code,
+        i.name as item_name,
+        COALESCE(SUM(si.quantity), 0) as total_qty,
+        COALESCE(SUM(si.total_price), 0) as sale_value,
+        COALESCE(SUM(si.quantity * i.purchase_price), 0) as purchase_value,
+        COALESCE(SUM(si.total_price) - SUM(si.quantity * i.purchase_price), 0) as net_profit,
+        COUNT(DISTINCT si.sale_id) as bill_count
+      FROM sale_items si
+      JOIN sales s ON si.sale_id = s.id
+      JOIN items i ON si.item_id = i.id
+      WHERE s.payment_status != 'CANCELLED'
+        AND DATE(s.created_at AT TIME ZONE 'Asia/Kolkata') >= '${fromDate}'
+        AND DATE(s.created_at AT TIME ZONE 'Asia/Kolkata') <= '${toDate}'
+        ${itemFilter}
+      GROUP BY i.id, i.item_code, i.name
+      ORDER BY sale_value DESC;
+    `);
+
+    const rows = result.rows || [];
+    const totalSaleValue = rows.reduce((sum: number, r: any) => sum + parseFloat(r.sale_value || 0), 0);
+    const totalPurchaseValue = rows.reduce((sum: number, r: any) => sum + parseFloat(r.purchase_value || 0), 0);
+
+    return res.json({
+      success: true,
+      data: rows,
+      summary: {
+        itemCount: rows.length,
+        totalSaleValue,
+        totalPurchaseValue,
+        totalProfit: totalSaleValue - totalPurchaseValue,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 12. FoxPro Employee-wise Sales Statement (empsale1)
+reportsRouter.get('/foxpro/employee-wise-sales', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const fromDate = ((req.query.fromDate as string) || today).replace(/[^0-9-]/g, '');
+    const toDate = ((req.query.toDate as string) || today).replace(/[^0-9-]/g, '');
+
+    const result = await executeRawSql(`
+      SELECT
+        e.id as employee_id,
+        e.employee_code,
+        e.cs_no,
+        e.category,
+        TRIM(CONCAT(e.first_name, ' ', COALESCE(NULLIF(e.last_name, '.'), ''))) as employee_name,
+        COUNT(s.id) as bill_count,
+        COALESCE(SUM(s.total_amount), 0) as total_sales
+      FROM employees e
+      JOIN sales s ON s.employee_id = e.id
+      WHERE s.payment_status != 'CANCELLED'
+        AND DATE(s.created_at AT TIME ZONE 'Asia/Kolkata') >= '${fromDate}'
+        AND DATE(s.created_at AT TIME ZONE 'Asia/Kolkata') <= '${toDate}'
+      GROUP BY e.id, e.employee_code, e.cs_no, e.category, e.first_name, e.last_name
+      ORDER BY total_sales DESC;
+    `);
+
+    const rows = result.rows || [];
+    const grandTotal = rows.reduce((sum: number, r: any) => sum + parseFloat(r.total_sales || 0), 0);
+
+    return res.json({
+      success: true,
+      data: rows,
+      summary: {
+        employeeCount: rows.length,
+        grandTotal,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 13. FoxPro Sales vs Purchases Period Register (salerep)
+reportsRouter.get('/foxpro/sales-vs-purchases', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const fromDate = ((req.query.fromDate as string) || today).replace(/[^0-9-]/g, '');
+    const toDate = ((req.query.toDate as string) || today).replace(/[^0-9-]/g, '');
+
+    const salesRes = await executeRawSql(`
+      SELECT
+        DATE(created_at AT TIME ZONE 'Asia/Kolkata')::text as txn_date,
+        COUNT(*) as sales_bills,
+        COALESCE(SUM(CASE WHEN payment_status != 'CANCELLED' THEN total_amount ELSE 0 END), 0) as sales_amount,
+        COUNT(*) FILTER (WHERE employee_id IS NULL) as non_member_bills,
+        COALESCE(SUM(CASE WHEN payment_status != 'CANCELLED' AND employee_id IS NULL THEN total_amount ELSE 0 END), 0) as non_member_amount
+      FROM sales
+      WHERE DATE(created_at AT TIME ZONE 'Asia/Kolkata') >= '${fromDate}'
+        AND DATE(created_at AT TIME ZONE 'Asia/Kolkata') <= '${toDate}'
+      GROUP BY DATE(created_at AT TIME ZONE 'Asia/Kolkata')
+      ORDER BY txn_date ASC;
+    `);
+
+    const purRes = await executeRawSql(`
+      SELECT
+        invoice_date::text as txn_date,
+        COUNT(*) as purchase_bills,
+        COALESCE(SUM(total_amount), 0) as purchase_amount
+      FROM purchase_invoices
+      WHERE invoice_date >= '${fromDate}'
+        AND invoice_date <= '${toDate}'
+      GROUP BY invoice_date
+      ORDER BY txn_date ASC;
+    `);
+
+    const dayMap = new Map<string, any>();
+    for (const s of salesRes.rows || []) {
+      dayMap.set(s.txn_date, {
+        date: s.txn_date,
+        salesBills: parseInt(s.sales_bills || 0, 10),
+        salesAmount: parseFloat(s.sales_amount || 0),
+        nonMemberBills: parseInt(s.non_member_bills || 0, 10),
+        nonMemberAmount: parseFloat(s.non_member_amount || 0),
+        purchaseBills: 0,
+        purchaseAmount: 0,
+      });
+    }
+    for (const p of purRes.rows || []) {
+      const existing = dayMap.get(p.txn_date) || {
+        date: p.txn_date,
+        salesBills: 0,
+        salesAmount: 0,
+        nonMemberBills: 0,
+        nonMemberAmount: 0,
+        purchaseBills: 0,
+        purchaseAmount: 0,
+      };
+      existing.purchaseBills = parseInt(p.purchase_bills || 0, 10);
+      existing.purchaseAmount = parseFloat(p.purchase_amount || 0);
+      dayMap.set(p.txn_date, existing);
+    }
+
+    const rows = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    const totalSales = rows.reduce((s, r) => s + r.salesAmount, 0);
+    const totalNonMember = rows.reduce((s, r) => s + r.nonMemberAmount, 0);
+    const totalPurchases = rows.reduce((s, r) => s + r.purchaseAmount, 0);
+
+    return res.json({
+      success: true,
+      data: rows,
+      summary: {
+        totalSalesBills: rows.reduce((s, r) => s + r.salesBills, 0),
+        totalSales,
+        totalNonMemberBills: rows.reduce((s, r) => s + r.nonMemberBills, 0),
+        totalNonMember,
+        netMemberSales: totalSales - totalNonMember,
+        totalPurchaseBills: rows.reduce((s, r) => s + r.purchaseBills, 0),
+        totalPurchases,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 14. FoxPro Dual-Batch Inventory Valuation (invlist) + Daily STKVALUE History
+reportsRouter.get('/foxpro/dual-batch-valuation', authenticateToken, async (_req: Request, res: Response, next) => {
+  try {
+    const itemsRes = await executeRawSql(`
+      SELECT
+        id, item_code, name,
+        batch1_qty, batch1_rate, purchase_rate1,
+        batch2_qty, batch2_rate, purchase_rate2,
+        current_stock, selling_price, purchase_price,
+        (batch1_qty * batch1_rate) as batch1_sale_val,
+        (batch2_qty * batch2_rate) as batch2_sale_val,
+        (batch1_qty * purchase_rate1) as batch1_pur_val,
+        (batch2_qty * purchase_rate2) as batch2_pur_val
+      FROM items
+      WHERE (batch1_qty > 0 OR batch2_qty > 0 OR current_stock > 0)
+      ORDER BY item_code ASC;
+    `);
+
+    const historyRes = await executeRawSql(`
+      SELECT valuation_date::text as date, stock_value
+      FROM daily_stock_valuations
+      ORDER BY valuation_date DESC
+      LIMIT 30;
+    `).catch(() => ({ rows: [] }));
+
+    const rows = itemsRes.rows || [];
+    const totalBatch1Sale = rows.reduce((s: number, r: any) => s + parseFloat(r.batch1_sale_val || 0), 0);
+    const totalBatch2Sale = rows.reduce((s: number, r: any) => s + parseFloat(r.batch2_sale_val || 0), 0);
+    const totalBatch1Pur = rows.reduce((s: number, r: any) => s + parseFloat(r.batch1_pur_val || 0), 0);
+    const totalBatch2Pur = rows.reduce((s: number, r: any) => s + parseFloat(r.batch2_pur_val || 0), 0);
+
+    return res.json({
+      success: true,
+      data: rows,
+      history: historyRes.rows || [],
+      summary: {
+        itemCount: rows.length,
+        totalBatch1Sale,
+        totalBatch2Sale,
+        totalSaleValue: totalBatch1Sale + totalBatch2Sale,
+        totalBatch1Pur,
+        totalBatch2Pur,
+        totalPurchaseValue: totalBatch1Pur + totalBatch2Pur,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 15. FoxPro Printable Member Directory List (memblist)
+reportsRouter.get('/foxpro/member-list', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const category = (req.query.category as string) || 'ALL';
+    const sortBy = (req.query.sortBy as string) || 'EMP';
+
+    let whereSql = `employment_status = 'ACTIVE'`;
+    if (category === 'M_STAFF' || category === 'STAFF') {
+      whereSql += ` AND category = 'STAFF'`;
+    } else if (category === 'NM_STAFF' || category === 'WORKER') {
+      whereSql += ` AND category != 'STAFF'`;
+    }
+
+    if (sortBy === 'CS') {
+      whereSql += ` AND cs_no IS NOT NULL AND cs_no != '' AND cs_no != '0'`;
+    }
+
+    const orderSql = sortBy === 'CS'
+      ? `ORDER BY LPAD(REGEXP_REPLACE(COALESCE(cs_no, '0'), '[^0-9]', '', 'g'), 10, '0') ASC, employee_code ASC`
+      : `ORDER BY employee_code ASC`;
+
+    const result = await executeRawSql(`
+      SELECT
+        id, employee_code, cs_no, category,
+        TRIM(CONCAT(first_name, ' ', COALESCE(NULLIF(last_name, '.'), ''))) as full_name,
+        credit_limit, current_outstanding, available_credit
+      FROM employees
+      WHERE ${whereSql}
+      ${orderSql};
+    `);
+
+    return res.json({
+      success: true,
+      data: result.rows || [],
+      total: (result.rows || []).length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 
