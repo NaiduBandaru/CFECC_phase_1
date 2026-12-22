@@ -171,9 +171,14 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
       });
     }
 
-    // 1. Fetch all employees who have credit purchases, active outstanding, or ledger activity
+    // 1. Fetch all employees with FoxPro 10-head cooperative society balances
     const activeEmployees = await executeRawSql(`
-      SELECT e.id, e.employee_code, e.first_name, e.last_name, e.current_outstanding, e.mobile
+      SELECT
+        e.id, e.employee_code, e.first_name, e.last_name, e.mobile,
+        e.current_outstanding, e.current_month_bills,
+        e.domestic_balance, e.old_domestic_balance, e.festival_advance_balance,
+        e.misc_deductions, e.unrecovered_dues, e.additional_shares,
+        e.thrift_deposit, e.coupon_amount, e.direct_receipt_payments
       FROM employees e
       WHERE e.credit_enabled = TRUE
       ORDER BY e.id ASC;
@@ -183,18 +188,21 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
     let employeeCount = 0;
 
     for (const emp of activeEmployees.rows) {
-      // 2. Calculate credit purchases in this period
+      // 2. Calculate non-cancelled credit purchases in this period
       const salesRes = await executeRawSql(`
         SELECT COALESCE(SUM(total_amount), 0) as period_purchases
         FROM sales
         WHERE employee_id = ${emp.id}
           AND payment_mode = 'EMPLOYEE_CREDIT'
+          AND payment_status != 'CANCELLED'
           AND created_at >= '${startDateStr} 00:00:00'
           AND created_at <= '${endDateStr} 23:59:59';
       `);
-      const currentPurchases = parseFloat(salesRes.rows[0]?.period_purchases || '0');
+      const periodSales = parseFloat(salesRes.rows[0]?.period_purchases || '0');
+      const liveBills = parseFloat(emp.current_month_bills || emp.current_outstanding || '0');
+      const currentPurchases = Math.max(periodSales, liveBills);
 
-      // 3. Direct payments in this period
+      // 3. Direct payments in this period + FoxPro recpay
       const paymentsRes = await executeRawSql(`
         SELECT COALESCE(SUM(amount), 0) as period_payments
         FROM payments
@@ -202,7 +210,9 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
           AND payment_date >= '${startDateStr} 00:00:00'
           AND payment_date <= '${endDateStr} 23:59:59';
       `);
-      const paymentsReceived = parseFloat(paymentsRes.rows[0]?.period_payments || '0');
+      const periodPayments = parseFloat(paymentsRes.rows[0]?.period_payments || '0');
+      const directRecPay = parseFloat(emp.direct_receipt_payments || '0');
+      const paymentsReceived = Math.max(periodPayments, directRecPay);
 
       // 4. Recoveries deducted in this period
       const recoveryRes = await executeRawSql(`
@@ -215,15 +225,26 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
       `);
       const recoveriesDeducted = parseFloat(recoveryRes.rows[0]?.period_recoveries || '0');
 
-      // Opening balance = Current Outstanding - purchases + payments + recoveries
-      const closingOutstanding = parseFloat(emp.current_outstanding);
-      const openingBalance = Math.max(0, closingOutstanding - currentPurchases + paymentsReceived + recoveriesDeducted);
+      // 5. FoxPro 10-Head Cooperative Society Calculation
+      const domestic = parseFloat(emp.domestic_balance || '0');
+      const oldDomestic = parseFloat(emp.old_domestic_balance || '0');
+      const festival = parseFloat(emp.festival_advance_balance || '0');
+      const miscDed = parseFloat(emp.misc_deductions || '0');
+      const unrec = parseFloat(emp.unrecovered_dues || '0');
+      const addShare = parseFloat(emp.additional_shares || '0');
+      const thrift = parseFloat(emp.thrift_deposit || '0');
+      const couponAmt = parseFloat(emp.coupon_amount || '0');
 
-      // Only generate invoice if there are purchases, opening balance, or activity
-      if (currentPurchases > 0 || closingOutstanding > 0) {
+      const grossDeduction = currentPurchases + domestic + oldDomestic + festival + miscDed + unrec + addShare + thrift;
+      const netRecovery = Math.max(0, grossDeduction - couponAmt - paymentsReceived);
+
+      const closingOutstanding = parseFloat(emp.current_outstanding || '0');
+      const openingBalance = Math.max(0, closingOutstanding - periodSales + periodPayments + recoveriesDeducted);
+
+      // Generate statement if member has any bills, recovery heads, or balance
+      if (grossDeduction > 0 || netRecovery > 0 || closingOutstanding > 0 || couponAmt > 0 || paymentsReceived > 0) {
         const stmtNumber = `STMT-${period.period_code}-${String(emp.id).padStart(4, '0')}`;
 
-        // Upsert employee invoice
         const existingStmt = await executeRawSql(`
           SELECT id FROM employee_invoices 
           WHERE billing_period_id = ${periodId} AND employee_id = ${emp.id}
@@ -236,7 +257,18 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
               current_purchases = ${currentPurchases.toFixed(2)},
               payments_received = ${paymentsReceived.toFixed(2)},
               recoveries_deducted = ${recoveriesDeducted.toFixed(2)},
-              closing_outstanding = ${closingOutstanding.toFixed(2)},
+              closing_outstanding = ${netRecovery.toFixed(2)},
+              domestic_installment = ${domestic.toFixed(2)},
+              old_domestic = ${oldDomestic.toFixed(2)},
+              festival_advance = ${festival.toFixed(2)},
+              misc_deductions = ${miscDed.toFixed(2)},
+              unrecovered_dues = ${unrec.toFixed(2)},
+              additional_shares = ${addShare.toFixed(2)},
+              thrift_deposit = ${thrift.toFixed(2)},
+              coupon_amount = ${couponAmt.toFixed(2)},
+              direct_receipt_payments = ${paymentsReceived.toFixed(2)},
+              gross_deduction = ${grossDeduction.toFixed(2)},
+              net_recovery = ${netRecovery.toFixed(2)},
               updated_at = NOW()
             WHERE id = ${existingStmt.rows[0].id};
           `);
@@ -245,16 +277,22 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
             INSERT INTO employee_invoices (
               invoice_number, billing_period_id, employee_id, opening_balance,
               current_purchases, adjustments, payments_received, recoveries_deducted,
-              closing_outstanding, status
+              closing_outstanding, domestic_installment, old_domestic, festival_advance,
+              misc_deductions, unrecovered_dues, additional_shares, thrift_deposit,
+              coupon_amount, direct_receipt_payments, gross_deduction, net_recovery, status
             ) VALUES (
               '${stmtNumber}', ${periodId}, ${emp.id}, ${openingBalance.toFixed(2)},
               ${currentPurchases.toFixed(2)}, 0.00, ${paymentsReceived.toFixed(2)},
-              ${recoveriesDeducted.toFixed(2)}, ${closingOutstanding.toFixed(2)}, 'GENERATED'
+              ${recoveriesDeducted.toFixed(2)}, ${netRecovery.toFixed(2)},
+              ${domestic.toFixed(2)}, ${oldDomestic.toFixed(2)}, ${festival.toFixed(2)},
+              ${miscDed.toFixed(2)}, ${unrec.toFixed(2)}, ${addShare.toFixed(2)},
+              ${thrift.toFixed(2)}, ${couponAmt.toFixed(2)}, ${paymentsReceived.toFixed(2)},
+              ${grossDeduction.toFixed(2)}, ${netRecovery.toFixed(2)}, 'GENERATED'
             );
           `);
         }
 
-        totalBilled += closingOutstanding;
+        totalBilled += netRecovery;
         employeeCount++;
       }
     }
@@ -318,6 +356,8 @@ billingRouter.get('/statements', authenticateToken, async (req: Request, res: Re
         bp.period_name, bp.period_code,
         e.employee_code, e.cs_no, e.grade, e.category, e.hr_no,
         e.first_name, e.last_name, e.mobile,
+        e.share_capital, e.cum_thrift, e.credit_limit,
+        e.festival_month_year,
         d.name as department_name, des.title as designation_title
       FROM employee_invoices ei
       JOIN billing_periods bp ON ei.billing_period_id = bp.id
@@ -325,7 +365,7 @@ billingRouter.get('/statements', authenticateToken, async (req: Request, res: Re
       LEFT JOIN departments d ON e.department_id = d.id
       LEFT JOIN designations des ON e.designation_id = des.id
       WHERE ${whereSql}
-      ORDER BY ei.closing_outstanding DESC;
+      ORDER BY COALESCE(ei.net_recovery, ei.closing_outstanding) DESC, e.employee_code ASC;
     `);
 
     return res.json({ success: true, data: result.rows });
@@ -354,6 +394,7 @@ billingRouter.get('/statements/:id', authenticateToken, async (req: Request, res
         TO_CHAR(bp.billing_date, 'YYYY-MM-DD') as billing_date,
         e.employee_code, e.cs_no, e.grade, e.category, e.hr_no,
         e.first_name, e.last_name, e.mobile, e.email, e.credit_limit,
+        e.share_capital, e.cum_thrift, e.festival_month_year,
         e.current_outstanding as live_employee_outstanding,
         d.name as department_name, des.title as designation_title
       FROM employee_invoices ei

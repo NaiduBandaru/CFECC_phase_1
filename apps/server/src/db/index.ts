@@ -830,6 +830,19 @@ async function ensureTablesCreated() {
     ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS sgst_amount NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS igst_amount NUMERIC(12, 2) DEFAULT 0.00;
 
+    -- Sale items & Employee Invoices FoxPro 10-head snapshots
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS domestic_installment NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS old_domestic NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS festival_advance NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS misc_deductions NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS unrecovered_dues NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS additional_shares NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS thrift_deposit NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS coupon_amount NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS direct_receipt_payments NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS gross_deduction NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS net_recovery NUMERIC(12, 2) DEFAULT 0.00;
+
     -- High-Performance Dashboard & Reporting Indexes
     CREATE TABLE IF NOT EXISTS daily_stock_valuations (
       id SERIAL PRIMARY KEY,
