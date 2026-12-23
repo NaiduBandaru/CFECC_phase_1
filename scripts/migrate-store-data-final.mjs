@@ -191,9 +191,15 @@ async function migrateDatabase(db, dbLabel) {
     );
     ALTER TABLE employees ALTER COLUMN mobile DROP NOT NULL;
     ALTER TABLE employees ALTER COLUMN joining_date DROP NOT NULL;
+    ALTER TABLE employees ADD COLUMN IF NOT EXISTS special_eligibility NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE vendors ALTER COLUMN phone DROP NOT NULL;
+    ALTER TABLE vendors ADD COLUMN IF NOT EXISTS pincode TEXT;
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS hamal_charges NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS other_charges NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS item_code TEXT;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS batch_number INTEGER DEFAULT 1;
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS purchase_rate NUMERIC(12, 2) DEFAULT 0.00;
   `);
 
   // 3. Ingest STMAS.DBF (1,910 items)
@@ -280,14 +286,14 @@ async function migrateDatabase(db, dbLabel) {
       const code = v.VENDCODE || `VND-${String(i + j + 1).padStart(3, '0')}`;
       const name = v.VENDNAME || `Supplier ${code}`;
       const address = [v.VENDADR1, v.VENDADR2, v.VENDADR3].filter(Boolean).join(', ') || null;
-      placeholders.push(`($${p++},$${p++},$${p++},'Visakhapatnam','Andhra Pradesh',$${p++},$${p++},true,NOW())`);
-      values.push(code, name, address, v.TELNO || '', v.GSTNO || null);
+      placeholders.push(`($${p++},$${p++},$${p++},'Visakhapatnam','Andhra Pradesh',$${p++},$${p++},$${p++},true,NOW())`);
+      values.push(code, name, address, v.PINCODE || null, v.TELNO || '', v.GSTNO || null);
     }
     if (placeholders.length > 0) {
       await db.query(`
-        INSERT INTO vendors (vendor_code, name, address, city, state, phone, gstin, is_active, updated_at)
+        INSERT INTO vendors (vendor_code, name, address, city, state, pincode, phone, gstin, is_active, updated_at)
         VALUES ${placeholders.join(',')}
-        ON CONFLICT (vendor_code) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address, phone = EXCLUDED.phone, gstin = EXCLUDED.gstin;
+        ON CONFLICT (vendor_code) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address, pincode = EXCLUDED.pincode, phone = EXCLUDED.phone, gstin = EXCLUDED.gstin;
       `, values);
     }
   }
@@ -323,6 +329,7 @@ async function migrateDatabase(db, dbLabel) {
       const cumThrift = parseFloat(e.CUMTHRIFT) || 0;
       const thrift = parseFloat(e.THRIFT) || 0;
       const creditLimit = parseFloat(e.ELIGI) || 10000;
+      const specialEligibility = parseFloat(e.SPLELGI) || 0;
       const coupAmt = parseFloat(e.COUPAMT) || 0;
       const billAmt = parseFloat(e.BILLAMT) || 0;
       const domestic = parseFloat(e.DOMESTIC) || 0;
@@ -338,13 +345,13 @@ async function migrateDatabase(db, dbLabel) {
       const availableCredit = Math.max(0, creditLimit - billAmt - unrec + recPay);
       const doj = formatDbfDate(e.DOJ, null);
 
-      placeholders.push(`($${p++},$${p++},$${p++},'', $${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},true,$${p++},$${p++},$${p++},$${p++},'ACTIVE','PERMANENT',25,NOW())`);
+      placeholders.push(`($${p++},$${p++},$${p++},'', $${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},true,$${p++},$${p++},$${p++},$${p++},$${p++},'ACTIVE','PERMANENT',25,NOW())`);
       values.push(
         empCode, firstName, lastName, csNo, category, grade,
         shareCap, cumThrift, thrift, domestic, oldDome,
         fest, festMmYy, unrec, miscDed,
         addShare, coupAmt, recPay, billAmt,
-        creditLimit, billAmt, availableCredit, doj
+        creditLimit, specialEligibility, billAmt, availableCredit, doj
       );
     }
     if (placeholders.length > 0) {
@@ -354,14 +361,14 @@ async function migrateDatabase(db, dbLabel) {
           share_capital, cum_thrift, thrift_deposit, domestic_balance, old_domestic_balance,
           festival_advance_balance, festival_month_year, unrecovered_dues, misc_deductions,
           additional_shares, coupon_amount, direct_receipt_payments, current_month_bills,
-          credit_enabled, credit_limit, current_outstanding, available_credit,
+          credit_enabled, credit_limit, special_eligibility, current_outstanding, available_credit,
           joining_date, employment_status, employment_type, billing_cycle_day, updated_at
         ) VALUES ${placeholders.join(',')}
         ON CONFLICT (employee_code) DO UPDATE SET
           first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
           cs_no = EXCLUDED.cs_no, category = EXCLUDED.category, grade = EXCLUDED.grade,
-          credit_limit = EXCLUDED.credit_limit, current_outstanding = EXCLUDED.current_outstanding,
-          available_credit = EXCLUDED.available_credit, updated_at = NOW();
+          credit_limit = EXCLUDED.credit_limit, special_eligibility = EXCLUDED.special_eligibility,
+          current_outstanding = EXCLUDED.current_outstanding, available_credit = EXCLUDED.available_credit, updated_at = NOW();
       `, values);
     }
   }
@@ -436,13 +443,16 @@ async function migrateDatabase(db, dbLabel) {
       const invDate = formatDbfDate(r.BILLDATE, '2026-12-19');
       const subtotal = parseFloat(r.GROSSAMT) || 0;
       const taxAmt = parseFloat(r.TAX) || 0;
-      const totalAmt = parseFloat(r.INVAMT) || (subtotal + taxAmt);
-      piPh.push(`($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},'PAID',NOW())`);
-      piVals.push(r.INVNO || billCode, sysBillNo, vendorId, grnId, invDate, subtotal, taxAmt, totalAmt, totalAmt);
+      const hamal = parseFloat(r.HAMAL) || 0;
+      const disc = parseFloat(r.DISCOUNT) || 0;
+      const othAmt = parseFloat(r.OTHAMT) || 0;
+      const totalAmt = parseFloat(r.INVAMT) || (subtotal + taxAmt - hamal - disc + othAmt);
+      piPh.push(`($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},'PAID',NOW())`);
+      piVals.push(r.INVNO || billCode, sysBillNo, vendorId, grnId, invDate, subtotal, taxAmt, hamal, disc, othAmt, totalAmt, totalAmt);
     }
     if (piPh.length > 0) {
       await db.query(`
-        INSERT INTO purchase_invoices (invoice_number, system_bill_number, vendor_id, grn_id, invoice_date, subtotal, tax_amount, total_amount, paid_amount, status, created_at)
+        INSERT INTO purchase_invoices (invoice_number, system_bill_number, vendor_id, grn_id, invoice_date, subtotal, tax_amount, hamal_charges, discount_amount, other_charges, total_amount, paid_amount, status, created_at)
         VALUES ${piPh.join(',')} ON CONFLICT (system_bill_number) DO NOTHING;
       `, piVals);
     }
@@ -541,18 +551,19 @@ async function migrateDatabase(db, dbLabel) {
       const itm = itemMap.get(m.TITEM) || defaultItem;
       const qty = parseFloat(m.TQTY) || 1;
       const rate = parseFloat(m.TRATE) || 0;
+      const purRate = parseFloat(m.PURRATE) || 0;
       const cgst = parseFloat(m.CGST) || 0;
       const sgst = parseFloat(m.SGST) || 0;
       const taxAmt = cgst + sgst || parseFloat(m.VAT) || 0;
       const taxRate = (parseFloat(m.CGSTPERC) || 0) + (parseFloat(m.SGSTPERC) || 0);
       const totalLine = Math.round((qty * rate) * 100) / 100;
 
-      ph.push(`($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++})`);
-      values.push(sale.id, itm.id, m.TITEM || null, qty, rate, taxRate, taxAmt, totalLine);
+      ph.push(`($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++})`);
+      values.push(sale.id, itm.id, m.TITEM || null, qty, rate, purRate, taxRate, taxAmt, totalLine);
     }
     if (ph.length > 0) {
       await db.query(`
-        INSERT INTO sale_items (sale_id, item_id, item_code, quantity, unit_price, tax_rate, tax_amount, total_price)
+        INSERT INTO sale_items (sale_id, item_id, item_code, quantity, unit_price, purchase_rate, tax_rate, tax_amount, total_price)
         VALUES ${ph.join(',')};
       `, values);
     }
@@ -610,7 +621,7 @@ async function migrateDatabase(db, dbLabel) {
       const thrift = parseFloat(e.THRIFT) || 0;
       const coupAmt = parseFloat(e.COUPAMT) || 0;
       const recPay = parseFloat(e.RECPAY) || 0;
-      const storeDeduction = Math.max(0, billAmt + domestic + oldDome + fest + miscDed + unrec + addShare + thrift - coupAmt - recPay);
+      const storeDeduction = billAmt + domestic + oldDome + fest + miscDed + unrec + addShare + thrift - coupAmt - recPay;
       totalDeductionSum += storeDeduction;
 
       ph.push(`($${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},$${p++},0,0,0,'PENDING',NOW())`);

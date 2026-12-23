@@ -10,6 +10,7 @@ export const vendors = pgTable('vendors', {
   address: text('address'),
   city: text('city').default('Visakhapatnam'),
   state: text('state').default('Andhra Pradesh'),
+  pincode: text('pincode'),
   gstin: text('gstin'),
   category: text('category').default('Provisions & Groceries'),
   paymentTermsDays: integer('payment_terms_days').default(30).notNull(),

@@ -830,6 +830,14 @@ async function ensureTablesCreated() {
     ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS sgst_amount NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS igst_amount NUMERIC(12, 2) DEFAULT 0.00;
 
+    -- FoxPro Parity Missing Fields (Vendors Pincode, Purchase Hamal/Discount/Other, Employee Special Eligi, Sale Item PurRate)
+    ALTER TABLE vendors ADD COLUMN IF NOT EXISTS pincode TEXT;
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS hamal_charges NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS other_charges NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employees ADD COLUMN IF NOT EXISTS special_eligibility NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS purchase_rate NUMERIC(12, 2) DEFAULT 0.00;
+
     -- Sale items & Employee Invoices FoxPro 10-head snapshots
     ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS domestic_installment NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS old_domestic NUMERIC(12, 2) DEFAULT 0.00;

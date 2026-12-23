@@ -85,6 +85,8 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
   };
 
   const [isClosingMonth, setIsClosingMonth] = useState(false);
+  const [payrollSearch, setPayrollSearch] = useState('');
+  const [payrollCategoryFilter, setPayrollCategoryFilter] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF'>('ALL');
 
   const handleMonthEndClose = async () => {
     const now = new Date();
@@ -630,6 +632,17 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
 
                 <button
                   type="button"
+                  onClick={() => window.print()}
+                  disabled={entries.length === 0}
+                  className="flex items-center justify-center space-x-1.5 px-3 py-2 rounded-lg bg-navy-800 hover:bg-navy-900 text-white text-xs font-semibold transition-colors disabled:opacity-50 shadow-subtle whitespace-nowrap h-9"
+                  title="Print Monthly Deductions Statement (FoxPro Format)"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Statement</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleBulkSendWhatsAppPayroll}
                   disabled={waBulkSending || entries.length === 0}
                   className="flex items-center justify-center space-x-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 shadow-subtle whitespace-nowrap h-9"
@@ -691,98 +704,179 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
           </div>
 
           {/* Store Recovery Advice Register Table */}
+          {(() => {
+            const filteredEntries = entries.filter((entry: any) => {
+              if (payrollCategoryFilter === 'M_STAFF' && entry.category !== 'STAFF') return false;
+              if (payrollCategoryFilter === 'NM_STAFF' && entry.category === 'STAFF') return false;
+              if (!payrollSearch.trim()) return true;
+              const q = payrollSearch.toLowerCase();
+              return (
+                entry.employee_code?.toLowerCase().includes(q) ||
+                entry.cs_no?.toLowerCase().includes(q) ||
+                entry.first_name?.toLowerCase().includes(q) ||
+                entry.last_name?.toLowerCase().includes(q)
+              );
+            });
+
+            const totals = filteredEntries.reduce(
+              (acc: any, e: any) => {
+                const bills = parseFloat(e.current_month_bills || e.store_recovery_amount || 0);
+                const dom = parseFloat(e.domestic_installment || 0);
+                const oldDom = parseFloat(e.old_domestic || 0);
+                const festMisc = parseFloat(e.festival_advance || 0) + parseFloat(e.misc_deductions || 0);
+                const thrift = parseFloat(e.thrift_deposit || 0);
+                const addShare = parseFloat(e.additional_shares || 0);
+                const unrec = parseFloat(e.unrecovered_dues || 0);
+                const gross = bills + dom + oldDom + festMisc + thrift + addShare + unrec;
+                const coupon = parseFloat(e.coupon_amount || 0);
+                const bank = parseFloat(e.direct_receipt_payments || 0);
+                const netDed = parseFloat(e.total_store_deduction || e.store_recovery_amount || 0);
+                acc.bills += bills;
+                acc.dom += dom;
+                acc.oldDom += oldDom;
+                acc.festMisc += festMisc;
+                acc.thrift += thrift;
+                acc.addShare += addShare;
+                acc.unrec += unrec;
+                acc.gross += gross;
+                acc.coupon += coupon;
+                acc.bank += bank;
+                acc.netDed += netDed;
+                return acc;
+              },
+              { bills: 0, dom: 0, oldDom: 0, festMisc: 0, thrift: 0, addShare: 0, unrec: 0, gross: 0, coupon: 0, bank: 0, netDed: 0 }
+            );
+
+            return (
           <div className="bg-surface rounded-cfecc border border-borderLine shadow-subtle overflow-hidden">
-            <div className="p-4 border-b border-borderLine flex justify-between items-center">
+            {/* Print-Only FoxPro Header */}
+            <div className="hidden print:block text-center py-3 border-b border-slate-300">
+              <h2 className="text-base font-black uppercase">C F L CO-OP STORES, VSKP</h2>
+              <p className="text-xs font-bold">
+                Monthly Deductions Statement for {activePeriod?.month_year || activePeriod?.period_code || 'Current Month'}
+              </p>
+            </div>
+
+            <div className="p-4 border-b border-borderLine flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 print:hidden">
               <div>
-                <h3 className="text-sm font-bold text-navy-800">Monthly Store Recovery Advice Schedule</h3>
+                <h3 className="text-sm font-bold text-navy-800">Monthly Deductions Statement (10-Head Recovery)</h3>
                 <p className="text-[11px] text-textSecondary mt-0.5">
-                  10-Head deduction formula computed for corporate payroll submission at CFL corporate office
+                  FoxPro 10-Head formula: Bills + Domestic + Old Dom + Fest/Misc + Thrift + Add Shares + Unrec - Coupon - Bank Paid
                 </p>
               </div>
-              <div className="text-xs text-textSecondary font-semibold">
-                Total Members: <span className="text-navy-800 font-bold">{entries.length}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-borderLine text-[11px]">
+                  {(['ALL', 'M_STAFF', 'NM_STAFF'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setPayrollCategoryFilter(cat)}
+                      className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                        payrollCategoryFilter === cat ? 'bg-white text-navy-800 shadow-2xs' : 'text-textSecondary hover:text-navy-800'
+                      }`}
+                    >
+                      {cat === 'ALL' ? 'All' : cat === 'M_STAFF' ? 'M Staff' : 'NM Staff'}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search Emp #, CS #, Name..."
+                  value={payrollSearch}
+                  onChange={(e) => setPayrollSearch(e.target.value)}
+                  className="px-3 py-1.5 border border-borderLine rounded-lg bg-slate-50 text-xs focus:bg-white focus:outline-none w-48"
+                />
+                <span className="text-xs text-textSecondary font-semibold">
+                  Members: <span className="text-navy-800 font-bold">{filteredEntries.length}</span>
+                </span>
               </div>
             </div>
 
-            <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-270px)] min-h-[360px]">
-              <table className="w-full text-left text-xs border-collapse min-w-[1100px]">
+            <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-270px)] min-h-[360px] print:max-h-none print:overflow-visible">
+              <table className="w-full text-left text-xs border-collapse min-w-[1250px] print:min-w-full print:text-[10px]">
                 <thead className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-xs border-b border-borderLine shadow-2xs">
-                  <tr className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                    <th className="py-3 px-4">Member / ENO / CS#</th>
-                    <th className="py-3 px-3">Category</th>
-                    <th className="py-3 px-3 text-right">Store Bills (₹)</th>
-                    <th className="py-3 px-3 text-right">Domestic (₹)</th>
-                    <th className="py-3 px-3 text-right">Festival (₹)</th>
-                    <th className="py-3 px-3 text-right">Thrift & Shares (₹)</th>
-                    <th className="py-3 px-4 text-right font-bold text-amber-900 bg-amber-100/60">Store Deduction (₹)</th>
-                    <th className="py-3 px-3 text-center">Status</th>
-                    <th className="py-3 px-4 text-center">Advice Slip</th>
+                  <tr className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                    <th className="py-2.5 px-3">Emp / CS #</th>
+                    <th className="py-2.5 px-3">Name &amp; Cat</th>
+                    <th className="py-2.5 px-3 text-right font-black text-amber-900 bg-amber-100/60">Recovery</th>
+                    <th className="py-2.5 px-2 text-right">Bills Amt</th>
+                    <th className="py-2.5 px-2 text-right">Domestic</th>
+                    <th className="py-2.5 px-2 text-right">Old Dom.</th>
+                    <th className="py-2.5 px-2 text-right">Misc/Fest</th>
+                    <th className="py-2.5 px-2 text-right">Thrift</th>
+                    <th className="py-2.5 px-2 text-right">Add Share</th>
+                    <th className="py-2.5 px-2 text-right">Unrec.</th>
+                    <th className="py-2.5 px-2 text-right">Total Ded</th>
+                    <th className="py-2.5 px-2 text-right text-emerald-700">Bank (-)</th>
+                    <th className="py-2.5 px-2 text-right text-emerald-700">Coupon (-)</th>
+                    <th className="py-2.5 px-2 text-center print:hidden">Advice</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-borderLine">
                   {loading ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-textSecondary">
+                      <td colSpan={14} className="py-8 text-center text-textSecondary">
                         <div className="inline-block w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin mb-2" />
                         <div>Loading store recovery advice records...</div>
                       </td>
                     </tr>
-                  ) : entries.length === 0 ? (
+                  ) : filteredEntries.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-textSecondary">
+                      <td colSpan={14} className="py-8 text-center text-textSecondary">
                         <Banknote className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-                        <div className="font-semibold text-navy-800">No store recovery entries computed for this cycle</div>
+                        <div className="font-semibold text-navy-800">No store recovery entries found for this filter</div>
                         <div className="text-xs mt-1">Click &lsquo;Calculate Deductions&rsquo; to compute the 10 deduction heads.</div>
                       </td>
                     </tr>
                   ) : (
-                    entries.map((entry) => (
+                    filteredEntries.map((entry: any) => {
+                      const bills = parseFloat(entry.current_month_bills || entry.store_recovery_amount || 0);
+                      const dom = parseFloat(entry.domestic_installment || 0);
+                      const oldDom = parseFloat(entry.old_domestic || 0);
+                      const festMisc = parseFloat(entry.festival_advance || 0) + parseFloat(entry.misc_deductions || 0);
+                      const thrift = parseFloat(entry.thrift_deposit || 0);
+                      const addShare = parseFloat(entry.additional_shares || 0);
+                      const unrec = parseFloat(entry.unrecovered_dues || 0);
+                      const gross = bills + dom + oldDom + festMisc + thrift + addShare + unrec;
+                      const coupon = parseFloat(entry.coupon_amount || 0);
+                      const bank = parseFloat(entry.direct_receipt_payments || 0);
+                      const netDed = parseFloat(entry.total_store_deduction || entry.store_recovery_amount || 0);
+
+                      return (
                       <tr key={entry.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-navy-800">{entry.first_name} {entry.last_name}</div>
-                          <div className="text-[11px] text-textSecondary font-mono flex items-center gap-1.5 mt-0.5">
-                            <span className="font-semibold text-primary">{entry.employee_code}</span>
-                            {entry.cs_no && (
-                              <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-[10px]">
-                                CS #{entry.cs_no}
-                              </span>
-                            )}
-                            {entry.mobile && (
-                              <span className="text-slate-400">&bull; {entry.mobile}</span>
-                            )}
-                          </div>
+                        <td className="py-2 px-3 font-mono whitespace-nowrap">
+                          <div className="font-bold text-primary">{entry.employee_code}</div>
+                          {entry.cs_no && <div className="text-[10px] text-slate-600">CS #{entry.cs_no}</div>}
                         </td>
-                        <td className="py-3 px-3">
-                          <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
+                        <td className="py-2 px-3">
+                          <div className="font-bold text-navy-800 whitespace-nowrap">
+                            {entry.first_name} {entry.last_name !== '.' ? entry.last_name : ''}
+                          </div>
+                          <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${
                             entry.category === 'STAFF'
-                              ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                              : entry.category === 'SPECIAL'
-                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                              : 'bg-blue-100 text-blue-800 border border-blue-200'
+                              ? 'bg-purple-100 text-purple-800'
+                              : 'bg-blue-100 text-blue-800'
                           }`}>
-                            {entry.category || 'WORKER'}
+                            {entry.category === 'STAFF' ? 'M Staff' : 'NM Staff'}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-mono text-slate-700">
-                          {formatCurrency(entry.current_month_bills || entry.store_recovery_amount || 0)}
+                        <td className={`py-2 px-3 text-right tabular-nums font-bold font-mono bg-amber-50/60 ${
+                          netDed < 0 ? 'text-emerald-700' : 'text-amber-900'
+                        }`}>
+                          {formatCurrency(netDed)}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-mono text-slate-700">
-                          {formatCurrency(entry.domestic_installment || 0)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-mono text-slate-700">
-                          {formatCurrency(entry.festival_advance || 0)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-mono text-slate-700">
-                          {formatCurrency(parseFloat((entry.thrift_deposit || 0).toString()) + parseFloat((entry.additional_shares || 0).toString()))}
-                        </td>
-                        <td className="py-3 px-4 text-right tabular-nums font-bold font-mono text-amber-900 bg-amber-50/60">
-                          {formatCurrency(entry.total_store_deduction || entry.store_recovery_amount || 0)}
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <StatusBadge status={entry.payment_status} />
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center space-x-1.5">
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(bills)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(dom)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(oldDom)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(festMisc)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(thrift)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(addShare)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono">{formatCurrency(unrec)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono font-semibold text-slate-700">{formatCurrency(gross)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono text-emerald-700">{formatCurrency(bank)}</td>
+                        <td className="py-2 px-2 text-right tabular-nums font-mono text-emerald-700">{formatCurrency(coupon)}</td>
+                        <td className="py-2 px-2 text-center print:hidden">
+                          <div className="flex items-center justify-center space-x-1">
                             <button
                               disabled={waSendingEntryId === entry.id}
                               onClick={() => handleSendWhatsAppPayslip(entry.id)}
@@ -793,33 +887,55 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
                             </button>
                             <button
                               onClick={() => handleViewPayslip(entry)}
-                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-navy-800 hover:text-white text-navy-800 text-[11px] font-semibold transition-colors"
+                              className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-slate-100 hover:bg-navy-800 hover:text-white text-navy-800 text-[10px] font-semibold transition-colors"
                             >
                               <FileText className="w-3 h-3" />
-                              <span>Advice Slip</span>
+                              <span>Slip</span>
                             </button>
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
+                {filteredEntries.length > 0 && (
+                  <tfoot className="sticky bottom-0 z-10 bg-navy-900 text-white font-mono text-[10px] font-bold">
+                    <tr>
+                      <td colSpan={2} className="py-2.5 px-3 uppercase tracking-wider">TOTALS ({filteredEntries.length})</td>
+                      <td className="py-2.5 px-3 text-right text-amber-300 font-black">{formatCurrency(totals.netDed)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.bills)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.dom)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.oldDom)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.festMisc)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.thrift)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.addShare)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.unrec)}</td>
+                      <td className="py-2.5 px-2 text-right">{formatCurrency(totals.gross)}</td>
+                      <td className="py-2.5 px-2 text-right text-emerald-300">{formatCurrency(totals.bank)}</td>
+                      <td className="py-2.5 px-2 text-right text-emerald-300">{formatCurrency(totals.coupon)}</td>
+                      <td className="print:hidden" />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
 
             {/* Standard Floating Summary Footer */}
-            <div className="sticky bottom-0 z-10 bg-slate-50/95 backdrop-blur-xs border-t border-borderLine px-4 py-2.5 flex items-center justify-between text-xs text-textSecondary select-none">
+            <div className="bg-slate-50/95 border-t border-borderLine px-4 py-2.5 flex items-center justify-between text-xs text-textSecondary select-none print:hidden">
               <div>
-                Showing <span className="font-bold text-navy-800 font-mono">{entries.length}</span> member deduction records for cycle{' '}
+                Showing <span className="font-bold text-navy-800 font-mono">{filteredEntries.length}</span> member deduction records for cycle{' '}
                 <span className="font-bold text-navy-800 font-mono">{activePeriod?.period_code || 'Active Cycle'}</span>
               </div>
               <div className="flex items-center space-x-3 text-[11px]">
                 <span className="text-amber-800 font-bold font-mono">
-                  Total Store Deductions Scheduled: {formatCurrency(totalStoreRecovery)}
+                  Total Store Deductions Scheduled: {formatCurrency(totals.netDed)}
                 </span>
               </div>
             </div>
           </div>
+            );
+          })()}
         </div>
       )}
 

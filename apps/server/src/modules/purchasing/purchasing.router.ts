@@ -779,7 +779,7 @@ purchasingRouter.get('/invoices/:id', authenticateToken, async (req: Request, re
 // 7c. Create Purchase Invoice (Manual / Direct Bill)
 purchasingRouter.post('/invoices', authenticateToken, requireRole('SUPER_ADMIN', 'STORE_MANAGER'), async (req: Request, res: Response, next) => {
   try {
-    const { vendorId, invoiceNumber, grnId, invoiceDate, dueDate, subtotal, taxAmount, totalAmount, notes } = req.body;
+    const { vendorId, invoiceNumber, grnId, invoiceDate, dueDate, subtotal, taxAmount, hamalCharges = 0, discountAmount = 0, otherCharges = 0, totalAmount, notes } = req.body;
 
     const countRes = await executeRawSql(`SELECT COUNT(*) as count FROM purchase_invoices`);
     const nextNum = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
@@ -787,18 +787,21 @@ purchasingRouter.post('/invoices', authenticateToken, requireRole('SUPER_ADMIN',
 
     const numSubtotal = parseFloat(subtotal || '0');
     const numTax = parseFloat(taxAmount || '0');
-    const numTotal = parseFloat(totalAmount || (numSubtotal + numTax).toString());
+    const numHamal = parseFloat(hamalCharges || '0');
+    const numDisc = parseFloat(discountAmount || '0');
+    const numOther = parseFloat(otherCharges || '0');
+    const numTotal = parseFloat(totalAmount || (numSubtotal + numTax - numHamal - numDisc + numOther).toString());
 
     await executeRawSql(`
       INSERT INTO purchase_invoices (
         invoice_number, system_bill_number, vendor_id, grn_id,
-        invoice_date, due_date, subtotal, tax_amount, total_amount, paid_amount, status, notes, created_by
+        invoice_date, due_date, subtotal, tax_amount, hamal_charges, discount_amount, other_charges, total_amount, paid_amount, status, notes, created_by
       ) VALUES (
         '${(invoiceNumber || systemBillNumber).replace(/'/g, "''")}', '${systemBillNumber}', ${parseInt(vendorId, 10)},
         ${grnId ? parseInt(grnId, 10) : 'NULL'},
         '${invoiceDate || new Date().toISOString().split('T')[0]}',
         ${dueDate ? `'${dueDate}'` : 'CURRENT_DATE + INTERVAL \'30 days\''},
-        ${numSubtotal.toFixed(2)}, ${numTax.toFixed(2)}, ${numTotal.toFixed(2)}, 0.00, 'UNPAID',
+        ${numSubtotal.toFixed(2)}, ${numTax.toFixed(2)}, ${numHamal.toFixed(2)}, ${numDisc.toFixed(2)}, ${numOther.toFixed(2)}, ${numTotal.toFixed(2)}, 0.00, 'UNPAID',
         ${notes ? `'${notes.replace(/'/g, "''")}'` : 'NULL'},
         ${req.user?.id || 'NULL'}
       );

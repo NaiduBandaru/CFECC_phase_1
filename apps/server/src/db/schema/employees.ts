@@ -64,6 +64,7 @@ export const employees = pgTable('employees', {
   // Store Credit Controls
   creditEnabled: boolean('credit_enabled').default(true).notNull(),
   creditLimit: numeric('credit_limit', { precision: 12, scale: 2 }).default('10000.00').notNull(),
+  specialEligibility: numeric('special_eligibility', { precision: 12, scale: 2 }).default('0.00').notNull(),
   currentOutstanding: numeric('current_outstanding', { precision: 12, scale: 2 }).default('0.00').notNull(),
   availableCredit: numeric('available_credit', { precision: 12, scale: 2 }).default('10000.00').notNull(),
   billingCycleDay: integer('billing_cycle_day').default(25).notNull(), // Day of month when billing cuts off

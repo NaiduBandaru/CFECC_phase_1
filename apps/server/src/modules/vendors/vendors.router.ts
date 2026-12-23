@@ -15,6 +15,7 @@ const vendorSchema = z.object({
   address: z.string().optional().nullable(),
   city: z.string().optional().default('Visakhapatnam'),
   state: z.string().optional().default('Andhra Pradesh'),
+  pincode: z.string().optional().nullable(),
   gstin: z.string().optional().nullable(),
   category: z.string().optional().default('Provisions & Groceries'),
   paymentTermsDays: z.number().int().min(0).default(30),
@@ -268,7 +269,7 @@ vendorsRouter.post('/', authenticateToken, requireRole('SUPER_ADMIN', 'STORE_MAN
 
     const insertResult = await executeRawSql(`
       INSERT INTO vendors (
-        vendor_code, name, contact_person, phone, email, address, city, state, gstin, category, payment_terms_days,
+        vendor_code, name, contact_person, phone, email, address, city, state, pincode, gstin, category, payment_terms_days,
         bank_name, account_number, ifsc_code, opening_balance, current_outstanding, is_active
       ) VALUES (
         '${body.vendorCode.toUpperCase().replace(/'/g, "''")}',
@@ -279,6 +280,7 @@ vendorsRouter.post('/', authenticateToken, requireRole('SUPER_ADMIN', 'STORE_MAN
         ${body.address ? `'${body.address.replace(/'/g, "''")}'` : 'NULL'},
         '${(body.city || 'Visakhapatnam').replace(/'/g, "''")}',
         '${(body.state || 'Andhra Pradesh').replace(/'/g, "''")}',
+        ${body.pincode ? `'${body.pincode.replace(/'/g, "''")}'` : 'NULL'},
         ${body.gstin ? `'${body.gstin.toUpperCase().replace(/'/g, "''")}'` : 'NULL'},
         '${(body.category || 'Provisions & Groceries').replace(/'/g, "''")}',
         ${body.paymentTermsDays},
@@ -329,6 +331,7 @@ vendorsRouter.put('/:id', authenticateToken, requireRole('SUPER_ADMIN', 'STORE_M
         address = ${body.address !== undefined ? (body.address ? `'${body.address.replace(/'/g, "''")}'` : 'NULL') : (current.address ? `'${current.address.replace(/'/g, "''")}'` : 'NULL')},
         city = '${(body.city || current.city || 'Visakhapatnam').replace(/'/g, "''")}',
         state = '${(body.state || current.state || 'Andhra Pradesh').replace(/'/g, "''")}',
+        pincode = ${body.pincode !== undefined ? (body.pincode ? `'${body.pincode.replace(/'/g, "''")}'` : 'NULL') : (current.pincode ? `'${current.pincode.replace(/'/g, "''")}'` : 'NULL')},
         category = '${(body.category || current.category || 'Provisions & Groceries').replace(/'/g, "''")}',
         gstin = ${body.gstin !== undefined ? (body.gstin ? `'${body.gstin.toUpperCase().replace(/'/g, "''")}'` : 'NULL') : (current.gstin ? `'${current.gstin.toUpperCase().replace(/'/g, "''")}'` : 'NULL')},
         payment_terms_days = ${body.paymentTermsDays !== undefined ? body.paymentTermsDays : current.payment_terms_days},

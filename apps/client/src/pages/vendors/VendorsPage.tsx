@@ -81,6 +81,7 @@ export const VendorsPage: React.FC = () => {
     address: '',
     city: 'Visakhapatnam',
     state: 'Andhra Pradesh',
+    pincode: '',
     gstin: '',
     paymentTermsDays: 30,
     bankName: '',
@@ -208,6 +209,7 @@ export const VendorsPage: React.FC = () => {
       address: '',
       city: 'Visakhapatnam',
       state: 'Andhra Pradesh',
+      pincode: '',
       gstin: '',
       paymentTermsDays: 30,
       bankName: '',
@@ -232,6 +234,7 @@ export const VendorsPage: React.FC = () => {
       address: v.address || '',
       city: v.city || 'Visakhapatnam',
       state: v.state || 'Andhra Pradesh',
+      pincode: (v as any).pincode || '',
       gstin: v.gstin || '',
       paymentTermsDays: v.payment_terms_days,
       bankName: v.bank_name || '',
@@ -1029,7 +1032,19 @@ export const VendorsPage: React.FC = () => {
               />
             </div>
 
-            <div className="col-span-2">
+            <div>
+              <label className="block font-semibold text-textSecondary uppercase mb-1">Pin Code</label>
+              <input
+                type="text"
+                maxLength={10}
+                placeholder="e.g. 530011"
+                value={vendorForm.pincode}
+                onChange={(e) => setVendorForm({ ...vendorForm, pincode: e.target.value })}
+                className="w-full px-3 py-1.5 border border-borderLine rounded-lg bg-slate-50 focus:bg-white focus:outline-none font-mono"
+              />
+            </div>
+
+            <div>
               <label className="block font-semibold text-textSecondary uppercase mb-1">Office / Warehouse Address</label>
               <input
                 type="text"

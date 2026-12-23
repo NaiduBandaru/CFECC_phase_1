@@ -55,6 +55,7 @@ export const saleItems = pgTable('sale_items', {
   batchNumber: integer('batch_number').default(1).notNull(),
   quantity: numeric('quantity', { precision: 12, scale: 3 }).notNull(),
   unitPrice: numeric('unit_price', { precision: 12, scale: 2 }).notNull(),
+  purchaseRate: numeric('purchase_rate', { precision: 12, scale: 2 }).default('0.00').notNull(),
   discountAmount: numeric('discount_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
   taxRate: numeric('tax_rate', { precision: 5, scale: 2 }).default('0.00').notNull(),
   taxAmount: numeric('tax_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),

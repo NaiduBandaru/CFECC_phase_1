@@ -101,6 +101,7 @@ export const EmployeeProfilePage: React.FC = () => {
 
   // Credit configuration state for Tab 2
   const [creditLimitInput, setCreditLimitInput] = useState<number>(10000);
+  const [specialEligibilityInput, setSpecialEligibilityInput] = useState<number>(0);
   const [creditEnabledInput, setCreditEnabledInput] = useState<boolean>(true);
   const [isUpdatingCredit, setIsUpdatingCredit] = useState<boolean>(false);
   const [creditUpdateSuccess, setCreditUpdateSuccess] = useState<string | null>(null);
@@ -262,6 +263,7 @@ export const EmployeeProfilePage: React.FC = () => {
         const emp = res.data.data;
         setData(emp);
         setCreditLimitInput(emp.storeCredit.creditLimit);
+        setSpecialEligibilityInput(emp.storeCredit.specialEligibility || 0);
         setCreditEnabledInput(emp.storeCredit.creditEnabled);
 
         const initialGrade = emp.overview.grade || (emp.overview.category === 'STAFF' ? 'M' : emp.overview.category === 'SPECIAL' ? 'Other' : 'NM');
@@ -323,6 +325,7 @@ export const EmployeeProfilePage: React.FC = () => {
       const res = await api.put(`/employees/${id}/credit`, {
         creditEnabled: creditEnabledInput,
         creditLimit: creditLimitInput,
+        specialEligibility: specialEligibilityInput,
       });
       if (res.data.success) {
         setCreditUpdateSuccess('Store credit limit and eligibility successfully updated.');
@@ -992,19 +995,29 @@ export const EmployeeProfilePage: React.FC = () => {
               </div>
 
               <div className="max-w-xl space-y-4 pt-1">
-                <div>
-                  <label className="block text-xs font-bold text-navy-800 uppercase mb-1">
-                    Monthly Store Credit Limit (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={creditLimitInput}
-                    onChange={(e) => setCreditLimitInput(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-2 text-sm border border-borderLine rounded-lg bg-slate-50 focus:bg-white focus:ring-1 focus:ring-primary focus:outline-none tabular-nums font-bold"
-                  />
-                  <p className="text-[11px] text-textSecondary mt-1">
-                    Maximum credit ceiling allowed across a monthly billing cycle.
-                  </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-navy-800 uppercase mb-1">
+                      Monthly Store Credit Limit (ELIGI) (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={creditLimitInput}
+                      onChange={(e) => setCreditLimitInput(parseFloat(e.target.value) || 0)}
+                      className="w-full px-3 py-2 text-sm border border-borderLine rounded-lg bg-slate-50 focus:bg-white focus:ring-1 focus:ring-primary focus:outline-none tabular-nums font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-navy-800 uppercase mb-1">
+                      Special Eligibility (SPLELGI) (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={specialEligibilityInput}
+                      onChange={(e) => setSpecialEligibilityInput(parseFloat(e.target.value) || 0)}
+                      className="w-full px-3 py-2 text-sm border border-borderLine rounded-lg bg-slate-50 focus:bg-white focus:ring-1 focus:ring-primary focus:outline-none tabular-nums font-bold"
+                    />
+                  </div>
                 </div>
 
                 <div>

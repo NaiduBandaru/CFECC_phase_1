@@ -454,8 +454,8 @@ reportsRouter.get('/foxpro/item-wise-sales', authenticateToken, async (req: Requ
         i.name as item_name,
         COALESCE(SUM(si.quantity), 0) as total_qty,
         COALESCE(SUM(si.total_price), 0) as sale_value,
-        COALESCE(SUM(si.quantity * i.purchase_price), 0) as purchase_value,
-        COALESCE(SUM(si.total_price) - SUM(si.quantity * i.purchase_price), 0) as net_profit,
+        COALESCE(SUM(si.quantity * COALESCE(NULLIF(si.purchase_rate, 0), i.purchase_price)), 0) as purchase_value,
+        COALESCE(SUM(si.total_price) - SUM(si.quantity * COALESCE(NULLIF(si.purchase_rate, 0), i.purchase_price)), 0) as net_profit,
         COUNT(DISTINCT si.sale_id) as bill_count
       FROM sale_items si
       JOIN sales s ON si.sale_id = s.id

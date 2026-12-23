@@ -290,8 +290,10 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
 
       const b1Qty = parseFloat(dbItem?.batch1_qty || '0');
       const b1Rate = parseFloat(dbItem?.batch1_rate || '0') > 0 ? parseFloat(dbItem.batch1_rate) : parseFloat(itm.unitPrice);
+      const b1PurRate = parseFloat(dbItem?.purchase_rate1 || '0') > 0 ? parseFloat(dbItem.purchase_rate1) : parseFloat(dbItem?.purchase_price || '0');
       const b2Qty = parseFloat(dbItem?.batch2_qty || '0');
       const b2Rate = parseFloat(dbItem?.batch2_rate || '0') > 0 ? parseFloat(dbItem.batch2_rate) : parseFloat(itm.unitPrice);
+      const b2PurRate = parseFloat(dbItem?.purchase_rate2 || '0') > 0 ? parseFloat(dbItem.purchase_rate2) : parseFloat(dbItem?.purchase_price || '0');
       const reqQty = parseFloat(itm.quantity);
       const taxRate = parseFloat(String(itm.taxRate || dbItem?.tax_rate || 0));
 
@@ -312,10 +314,10 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
 
         await executeRawSql(`
           INSERT INTO sale_items (
-            sale_id, item_id, item_code, batch_number, quantity, unit_price, discount_amount, tax_rate, tax_amount, total_price
+            sale_id, item_id, item_code, batch_number, quantity, unit_price, purchase_rate, discount_amount, tax_rate, tax_amount, total_price
           ) VALUES (
             ${saleId}, ${itm.itemId}, '${itemCode}', 1, ${reqQty.toFixed(3)},
-            ${b1Rate.toFixed(2)}, ${lineDiscount.toFixed(2)}, ${taxRate.toFixed(2)}, ${taxAmt.toFixed(2)}, ${lineTotal.toFixed(2)}
+            ${b1Rate.toFixed(2)}, ${b1PurRate.toFixed(2)}, ${lineDiscount.toFixed(2)}, ${taxRate.toFixed(2)}, ${taxAmt.toFixed(2)}, ${lineTotal.toFixed(2)}
           );
         `);
       } else if (b1Qty > 0 && reqQty > b1Qty) {
@@ -331,10 +333,10 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
 
         await executeRawSql(`
           INSERT INTO sale_items (
-            sale_id, item_id, item_code, batch_number, quantity, unit_price, discount_amount, tax_rate, tax_amount, total_price
+            sale_id, item_id, item_code, batch_number, quantity, unit_price, purchase_rate, discount_amount, tax_rate, tax_amount, total_price
           ) VALUES (
             ${saleId}, ${itm.itemId}, '${itemCode}', 1, ${b1Qty.toFixed(3)},
-            ${b1Rate.toFixed(2)}, 0.00, ${taxRate.toFixed(2)}, ${tax1Amt.toFixed(2)}, ${line1Total.toFixed(2)}
+            ${b1Rate.toFixed(2)}, ${b1PurRate.toFixed(2)}, 0.00, ${taxRate.toFixed(2)}, ${tax1Amt.toFixed(2)}, ${line1Total.toFixed(2)}
           );
         `);
 
@@ -345,10 +347,10 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
 
         await executeRawSql(`
           INSERT INTO sale_items (
-            sale_id, item_id, item_code, batch_number, quantity, unit_price, discount_amount, tax_rate, tax_amount, total_price
+            sale_id, item_id, item_code, batch_number, quantity, unit_price, purchase_rate, discount_amount, tax_rate, tax_amount, total_price
           ) VALUES (
             ${saleId}, ${itm.itemId}, '${itemCode}', 2, ${remQty.toFixed(3)},
-            ${b2Rate.toFixed(2)}, 0.00, ${taxRate.toFixed(2)}, ${tax2Amt.toFixed(2)}, ${line2Total.toFixed(2)}
+            ${b2Rate.toFixed(2)}, ${b2PurRate.toFixed(2)}, 0.00, ${taxRate.toFixed(2)}, ${tax2Amt.toFixed(2)}, ${line2Total.toFixed(2)}
           );
         `);
       } else {
@@ -363,10 +365,10 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
 
         await executeRawSql(`
           INSERT INTO sale_items (
-            sale_id, item_id, item_code, batch_number, quantity, unit_price, discount_amount, tax_rate, tax_amount, total_price
+            sale_id, item_id, item_code, batch_number, quantity, unit_price, purchase_rate, discount_amount, tax_rate, tax_amount, total_price
           ) VALUES (
             ${saleId}, ${itm.itemId}, '${itemCode}', ${b2Qty > 0 ? 2 : 1}, ${reqQty.toFixed(3)},
-            ${activeRate.toFixed(2)}, ${lineDiscount.toFixed(2)}, ${taxRate.toFixed(2)}, ${taxAmt.toFixed(2)}, ${lineTotal.toFixed(2)}
+            ${activeRate.toFixed(2)}, ${(b2Qty > 0 ? b2PurRate : b1PurRate).toFixed(2)}, ${lineDiscount.toFixed(2)}, ${taxRate.toFixed(2)}, ${taxAmt.toFixed(2)}, ${lineTotal.toFixed(2)}
           );
         `);
       }

@@ -326,10 +326,11 @@ payrollRouter.post('/calculate', authenticateToken, requireRole('SUPER_ADMIN', '
       const coupon = parseFloat(emp.coupon_amount || '0');
       const recPay = parseFloat(emp.direct_receipt_payments || '0');
 
-      // Formula: Deduction = Bills + Domestic + OldDome + Fest + Misc + Unrec + AddShares + Thrift - Coupon - DirectPay
-      const storeDeduction = Math.max(0, billAmt + domestic + oldDome + fest + misc + unrec + addShare + thrift - coupon - recPay);
+      // Exact FoxPro formula (signed): Bills + Domestic + OldDome + Fest + Misc + Unrec + AddShares + Thrift - Coupon - DirectPay
+      // Negative values (e.g. Coupons > Total Ded) are preserved on the Statement; SUP.DAT / NM.DAT clamp < 0 to 0.
+      const storeDeduction = billAmt + domestic + oldDome + fest + misc + unrec + addShare + thrift - coupon - recPay;
 
-      const totalDeductions = statutory + storeDeduction;
+      const totalDeductions = statutory + Math.max(0, storeDeduction);
       const net = Math.max(0, gross - totalDeductions);
 
       values.push(`(

@@ -72,6 +72,9 @@ export const purchaseInvoices = pgTable('purchase_invoices', {
   dueDate: date('due_date'),
   subtotal: numeric('subtotal', { precision: 12, scale: 2 }).notNull(),
   taxAmount: numeric('tax_amount', { precision: 12, scale: 2 }).notNull(),
+  hamalCharges: numeric('hamal_charges', { precision: 12, scale: 2 }).default('0.00').notNull(),
+  discountAmount: numeric('discount_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
+  otherCharges: numeric('other_charges', { precision: 12, scale: 2 }).default('0.00').notNull(),
   totalAmount: numeric('total_amount', { precision: 12, scale: 2 }).notNull(),
   paidAmount: numeric('paid_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
   status: text('status').default('UNPAID').notNull(), // 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'CANCELLED'

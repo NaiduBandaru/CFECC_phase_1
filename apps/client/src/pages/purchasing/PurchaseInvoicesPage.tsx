@@ -92,6 +92,9 @@ export const PurchaseInvoicesPage: React.FC = () => {
   const [formCgst, setFormCgst] = useState<number>(0);
   const [formSgst, setFormSgst] = useState<number>(0);
   const [formIgst, setFormIgst] = useState<number>(0);
+  const [formHamal, setFormHamal] = useState<number>(0);
+  const [formDiscount, setFormDiscount] = useState<number>(0);
+  const [formOther, setFormOther] = useState<number>(0);
   const [formTotal, setFormTotal] = useState<number>(0);
   const [formNotes, setFormNotes] = useState('');
 
@@ -170,7 +173,7 @@ export const PurchaseInvoicesPage: React.FC = () => {
     setError(null);
     try {
       const calculatedTax = formCgst + formSgst + formIgst;
-      const finalTotal = formTotal > 0 ? formTotal : (formSubtotal + calculatedTax);
+      const finalTotal = formTotal > 0 ? formTotal : Math.max(0, formSubtotal + calculatedTax - formHamal - formDiscount + formOther);
 
       const res = await api.post('/purchasing/invoices', {
         vendorId: parseInt(formVendorId, 10),
@@ -180,6 +183,9 @@ export const PurchaseInvoicesPage: React.FC = () => {
         dueDate: formDueDate || null,
         subtotal: formSubtotal,
         taxAmount: calculatedTax,
+        hamalCharges: formHamal,
+        discountAmount: formDiscount,
+        otherCharges: formOther,
         totalAmount: finalTotal,
         notes: formNotes || null,
       });
@@ -194,6 +200,9 @@ export const PurchaseInvoicesPage: React.FC = () => {
         setFormCgst(0);
         setFormSgst(0);
         setFormIgst(0);
+        setFormHamal(0);
+        setFormDiscount(0);
+        setFormOther(0);
         setFormTotal(0);
         fetchInvoices();
       }
@@ -1167,6 +1176,52 @@ export const PurchaseInvoicesPage: React.FC = () => {
               </div>
             </div>
 
+            {/* FoxPro Purchase Deductions & Charges (Hamal / Discount / Other) */}
+            <div className="grid grid-cols-3 gap-3 mt-3">
+              <div>
+                <label className="block font-semibold text-textSecondary uppercase text-[10px] mb-1">Hamal Charges (-) (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={formHamal}
+                  onChange={(e) => {
+                    const h = parseFloat(e.target.value) || 0;
+                    setFormHamal(h);
+                    setFormTotal(Math.max(0, formSubtotal + formCgst + formSgst + formIgst - h - formDiscount + formOther));
+                  }}
+                  className="w-full px-2 py-1.5 border border-borderLine rounded-lg bg-white text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-textSecondary uppercase text-[10px] mb-1">Less Discount (-) (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={formDiscount}
+                  onChange={(e) => {
+                    const d = parseFloat(e.target.value) || 0;
+                    setFormDiscount(d);
+                    setFormTotal(Math.max(0, formSubtotal + formCgst + formSgst + formIgst - formHamal - d + formOther));
+                  }}
+                  className="w-full px-2 py-1.5 border border-borderLine rounded-lg bg-white text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-textSecondary uppercase text-[10px] mb-1">Other Charges (+) (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={formOther}
+                  onChange={(e) => {
+                    const o = parseFloat(e.target.value) || 0;
+                    setFormOther(o);
+                    setFormTotal(Math.max(0, formSubtotal + formCgst + formSgst + formIgst - formHamal - formDiscount + o));
+                  }}
+                  className="w-full px-2 py-1.5 border border-borderLine rounded-lg bg-white text-xs font-mono"
+                />
+              </div>
+            </div>
+
             <div className="mt-3 p-3 bg-blue-50/60 border border-blue-200 rounded-lg flex items-center justify-between">
               <div>
                 <span className="text-textSecondary text-[10px] uppercase font-bold block">Total GST:</span>
@@ -1177,7 +1232,7 @@ export const PurchaseInvoicesPage: React.FC = () => {
               <div className="text-right">
                 <span className="text-textSecondary text-[10px] uppercase font-bold block">Grand Total Invoiced:</span>
                 <span className="font-mono font-black text-primary text-sm">
-                  ₹{(formSubtotal + formCgst + formSgst + formIgst).toFixed(2)}
+                  ₹{Math.max(0, formSubtotal + formCgst + formSgst + formIgst - formHamal - formDiscount + formOther).toFixed(2)}
                 </span>
               </div>
             </div>

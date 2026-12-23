@@ -434,6 +434,7 @@ employeesRouter.get('/:id', authenticateToken, async (req: Request, res: Respons
         storeCredit: {
           creditEnabled: employee.credit_enabled,
           creditLimit: parseFloat(employee.credit_limit),
+          specialEligibility: parseFloat(employee.special_eligibility || '0'),
           currentOutstanding: parseFloat(employee.current_outstanding),
           availableCredit: parseFloat(employee.available_credit),
           billingCycleDay: employee.billing_cycle_day,
@@ -595,22 +596,24 @@ employeesRouter.put('/:id', authenticateToken, requireRole('SUPER_ADMIN', 'HR_PA
 employeesRouter.put('/:id/credit', authenticateToken, requireRole('SUPER_ADMIN'), async (req: Request, res: Response, next) => {
   try {
     const employeeId = parseInt(req.params.id as string, 10);
-    const { creditEnabled, creditLimit } = req.body;
+    const { creditEnabled, creditLimit, specialEligibility } = req.body;
 
     // Fetch current outstanding
-    const emp = await executeRawSql(`SELECT current_outstanding FROM employees WHERE id = ${employeeId}`);
+    const emp = await executeRawSql(`SELECT current_outstanding, special_eligibility FROM employees WHERE id = ${employeeId}`);
     if (!emp.rows || emp.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Employee not found' });
     }
 
     const outstanding = parseFloat(emp.rows[0].current_outstanding);
     const newLimit = parseFloat(creditLimit);
+    const newSpecial = specialEligibility !== undefined ? parseFloat(specialEligibility) : parseFloat(emp.rows[0].special_eligibility || '0');
     const newAvailable = Math.max(0, newLimit - outstanding);
 
     await executeRawSql(`
       UPDATE employees SET
         credit_enabled = ${creditEnabled ? 'TRUE' : 'FALSE'},
         credit_limit = ${newLimit.toFixed(2)},
+        special_eligibility = ${newSpecial.toFixed(2)},
         available_credit = ${newAvailable.toFixed(2)},
         updated_at = NOW()
       WHERE id = ${employeeId};

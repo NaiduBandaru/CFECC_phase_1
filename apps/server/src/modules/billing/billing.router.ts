@@ -236,7 +236,8 @@ billingRouter.post('/generate', authenticateToken, requireRole('SUPER_ADMIN', 'A
       const couponAmt = parseFloat(emp.coupon_amount || '0');
 
       const grossDeduction = currentPurchases + domestic + oldDomestic + festival + miscDed + unrec + addShare + thrift;
-      const netRecovery = Math.max(0, grossDeduction - couponAmt - paymentsReceived);
+      // Exact FoxPro signed recovery (negative when coupons/bank paid exceed gross deductions)
+      const netRecovery = grossDeduction - couponAmt - paymentsReceived;
 
       const closingOutstanding = parseFloat(emp.current_outstanding || '0');
       const openingBalance = Math.max(0, closingOutstanding - periodSales + periodPayments + recoveriesDeducted);
