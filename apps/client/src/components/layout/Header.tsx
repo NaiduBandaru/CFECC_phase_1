@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
-import { Search, ShoppingCart, LogOut, User as UserIcon, Bell } from 'lucide-react';
+import { api } from '../../lib/api.js';
+import { Search, ShoppingCart, LogOut, User as UserIcon, Bell, Package, Receipt, Users, X } from 'lucide-react';
 
 interface HeaderProps {
   collapsed: boolean;
@@ -11,22 +12,198 @@ export const Header: React.FC<HeaderProps> = ({ collapsed }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<{ employees: any[]; items: any[]; bills: any[] }>({
+    employees: [],
+    items: [],
+    bills: [],
+  });
+  const [isSearching, setIsSearching] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setResults({ employees: [], items: [], bills: [] });
+      setIsOpen(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await api.get(`/dashboard/global-search?q=${encodeURIComponent(trimmed)}`);
+        if (res.data.success) {
+          setResults({
+            employees: res.data.employees || [],
+            items: res.data.items || [],
+            bills: res.data.bills || [],
+          });
+          setIsOpen(true);
+        }
+      } catch (err) {
+        console.error('Global search error:', err);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const hasResults =
+    results.employees.length > 0 || results.items.length > 0 || results.bills.length > 0;
+
   return (
     <header
-      className={`fixed top-0 right-0 z-30 h-16 bg-surface border-b border-borderLine transition-all duration-300 flex items-center justify-between px-6 ${
+      className={`fixed top-0 right-0 z-30 h-16 bg-surface border-b border-borderLine transition-all duration-300 flex items-center justify-between px-6 print:hidden ${
         collapsed ? 'left-20' : 'left-64'
       }`}
     >
       {/* Global Search Bar */}
-      <div className="flex items-center w-72 sm:w-80 lg:w-96">
+      <div ref={searchBoxRef} className="relative flex items-center w-72 sm:w-80 lg:w-96">
         <div className="relative w-full">
           <Search className="w-4 h-4 text-textSecondary absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => {
+              if (query.trim().length >= 2) setIsOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setIsOpen(false);
+            }}
             placeholder="Search items, employee ID, bill no..."
-            className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-borderLine rounded-lg focus:outline-none focus:ring-1 focus:ring-primary focus:bg-white transition-all"
+            className="w-full pl-9 pr-8 py-1.5 text-xs bg-slate-50 border border-borderLine rounded-lg focus:outline-none focus:ring-1 focus:ring-primary focus:bg-white transition-all"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setIsOpen(false);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
+
+        {/* Live Global Search Dropdown */}
+        {isOpen && (
+          <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-borderLine rounded-xl shadow-xl z-50 max-h-96 overflow-y-auto divide-y divide-borderLine text-xs">
+            {isSearching ? (
+              <div className="p-4 text-center text-textSecondary">Searching...</div>
+            ) : !hasResults ? (
+              <div className="p-4 text-center text-textSecondary">
+                No items, employees, or bills matching &ldquo;{query}&rdquo;
+              </div>
+            ) : (
+              <>
+                {results.employees.length > 0 && (
+                  <div className="p-1.5">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase text-textSecondary flex items-center gap-1">
+                      <Users className="w-3 h-3 text-primary" />
+                      <span>Employees / Members</span>
+                    </div>
+                    {results.employees.map((e) => (
+                      <button
+                        key={`emp-${e.id}`}
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          navigate(`/employees/${e.id}`);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50 flex items-center justify-between"
+                      >
+                        <div>
+                          <span className="font-bold text-navy-800">
+                            {e.first_name} {e.last_name !== '.' ? e.last_name : ''}
+                          </span>
+                          <span className="ml-1.5 font-mono text-[10px] text-primary">
+                            ({e.employee_code}{e.cs_no ? ` · CS#${e.cs_no}` : ''})
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] font-semibold text-slate-600">
+                          ₹{parseFloat(e.current_outstanding || 0).toFixed(2)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {results.items.length > 0 && (
+                  <div className="p-1.5">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase text-textSecondary flex items-center gap-1">
+                      <Package className="w-3 h-3 text-emerald-600" />
+                      <span>Store Items</span>
+                    </div>
+                    {results.items.map((it) => (
+                      <button
+                        key={`itm-${it.id}`}
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          navigate('/items');
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50 flex items-center justify-between"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-primary mr-1.5">[{it.item_code}]</span>
+                          <span className="font-semibold text-navy-800">{it.name}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-emerald-700 font-bold">
+                          ₹{parseFloat(it.selling_price || 0).toFixed(2)} (Stk: {parseFloat(it.current_stock || 0).toFixed(0)})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {results.bills.length > 0 && (
+                  <div className="p-1.5">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase text-textSecondary flex items-center gap-1">
+                      <Receipt className="w-3 h-3 text-amber-600" />
+                      <span>Sales Bills / Invoices</span>
+                    </div>
+                    {results.bills.map((b) => (
+                      <button
+                        key={`bill-${b.id}`}
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          navigate('/sales');
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50 flex items-center justify-between"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-navy-800 mr-1.5">{b.invoice_number}</span>
+                          <span className="text-slate-600">{b.customer_name || 'Walk-in'}</span>
+                        </div>
+                        <span className="font-mono text-[11px] font-bold text-navy-800">
+                          ₹{parseFloat(b.total_amount || 0).toFixed(2)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Right Actions */}

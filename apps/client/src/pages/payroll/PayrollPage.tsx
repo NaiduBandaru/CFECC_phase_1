@@ -86,7 +86,7 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
 
   const [isClosingMonth, setIsClosingMonth] = useState(false);
   const [payrollSearch, setPayrollSearch] = useState('');
-  const [payrollCategoryFilter, setPayrollCategoryFilter] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF'>('ALL');
+  const [payrollCategoryFilter, setPayrollCategoryFilter] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF' | 'CORP'>('ALL');
 
   const handleMonthEndClose = async () => {
     const now = new Date();
@@ -707,7 +707,8 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
           {(() => {
             const filteredEntries = entries.filter((entry: any) => {
               if (payrollCategoryFilter === 'M_STAFF' && entry.category !== 'STAFF') return false;
-              if (payrollCategoryFilter === 'NM_STAFF' && entry.category === 'STAFF') return false;
+              if (payrollCategoryFilter === 'NM_STAFF' && entry.category !== 'WORKER') return false;
+              if (payrollCategoryFilter === 'CORP' && (entry.category === 'STAFF' || entry.category === 'WORKER')) return false;
               if (!payrollSearch.trim()) return true;
               const q = payrollSearch.toLowerCase();
               return (
@@ -766,7 +767,7 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-borderLine text-[11px]">
-                  {(['ALL', 'M_STAFF', 'NM_STAFF'] as const).map((cat) => (
+                  {(['ALL', 'M_STAFF', 'NM_STAFF', 'CORP'] as const).map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -775,7 +776,7 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
                         payrollCategoryFilter === cat ? 'bg-white text-navy-800 shadow-2xs' : 'text-textSecondary hover:text-navy-800'
                       }`}
                     >
-                      {cat === 'ALL' ? 'All' : cat === 'M_STAFF' ? 'M Staff' : 'NM Staff'}
+                      {cat === 'ALL' ? 'All' : cat === 'M_STAFF' ? 'M Staff' : cat === 'NM_STAFF' ? 'NM Staff' : 'Corp / Club'}
                     </button>
                   ))}
                 </div>
@@ -855,9 +856,11 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
                           <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${
                             entry.category === 'STAFF'
                               ? 'bg-purple-100 text-purple-800'
-                              : 'bg-blue-100 text-blue-800'
+                              : entry.category === 'WORKER'
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-amber-100 text-amber-800'
                           }`}>
-                            {entry.category === 'STAFF' ? 'M Staff' : 'NM Staff'}
+                            {entry.category === 'STAFF' ? 'M Staff' : entry.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}
                           </span>
                         </td>
                         <td className={`py-2 px-3 text-right tabular-nums font-bold font-mono bg-amber-50/60 ${

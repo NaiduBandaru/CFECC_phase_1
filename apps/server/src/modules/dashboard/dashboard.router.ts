@@ -250,3 +250,52 @@ dashboardRouter.get('/charts', async (req: Request, res: Response, next) => {
 dashboardRouter.get('/recent-activity', async (_req: Request, res: Response) => {
   return res.json({ success: true, data: { recentSales: [], lowStockAlerts: [], recentPayments: [] } });
 });
+
+// Global Header Search across Employees, Items, and Sales Bills
+dashboardRouter.get('/global-search', async (req: Request, res: Response, next) => {
+  try {
+    const raw = String(req.query.q || '').trim();
+    if (raw.length < 2) {
+      return res.json({ success: true, employees: [], items: [], bills: [] });
+    }
+    const q = raw.replace(/'/g, "''").toLowerCase();
+
+    const [empRes, itemRes, billRes] = await Promise.all([
+      executeRawSql(`
+        SELECT id, employee_code, cs_no, first_name, last_name, category, current_outstanding
+        FROM employees
+        WHERE LOWER(employee_code) LIKE '%${q}%'
+           OR LOWER(COALESCE(cs_no, '')) LIKE '%${q}%'
+           OR LOWER(first_name) LIKE '%${q}%'
+           OR LOWER(last_name) LIKE '%${q}%'
+        ORDER BY employee_code ASC
+        LIMIT 5;
+      `),
+      executeRawSql(`
+        SELECT id, item_code, name, selling_price, current_stock
+        FROM items
+        WHERE LOWER(item_code) LIKE '%${q}%'
+           OR LOWER(name) LIKE '%${q}%'
+        ORDER BY item_code ASC
+        LIMIT 5;
+      `),
+      executeRawSql(`
+        SELECT id, invoice_number, customer_name, total_amount, payment_status, created_at
+        FROM sales
+        WHERE LOWER(invoice_number) LIKE '%${q}%'
+           OR LOWER(COALESCE(customer_name, '')) LIKE '%${q}%'
+        ORDER BY created_at DESC
+        LIMIT 5;
+      `),
+    ]);
+
+    return res.json({
+      success: true,
+      employees: empRes.rows || [],
+      items: itemRes.rows || [],
+      bills: billRes.rows || [],
+    });
+  } catch (err) {
+    next(err);
+  }
+});

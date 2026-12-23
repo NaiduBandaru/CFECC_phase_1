@@ -114,7 +114,9 @@ employeesRouter.get('/', authenticateToken, async (req: Request, res: Response, 
       if (cat === 'M Staff' || cat === 'M_STAFF' || cat === 'STAFF') {
         whereClauses.push(`(e.category IN ('M Staff', 'STAFF', 'M') OR e.grade = 'M')`);
       } else if (cat === 'NM Staff' || cat === 'NM_STAFF' || cat === 'WORKER') {
-        whereClauses.push(`(e.category IN ('NM Staff', 'WORKER', 'SPECIAL', 'NM') OR e.grade = 'NM')`);
+        whereClauses.push(`(e.category IN ('NM Staff', 'WORKER', 'NM') OR e.grade = 'NM')`);
+      } else if (cat === 'INSTITUTIONAL' || cat === 'CORP' || cat === 'Corp / Club') {
+        whereClauses.push(`e.category IN ('INSTITUTIONAL', 'SPECIAL', 'CORP')`);
       } else {
         whereClauses.push(`e.category = '${cat}'`);
       }
@@ -253,7 +255,7 @@ employeesRouter.get('/summary', authenticateToken, async (req: Request, res: Res
         COUNT(*) as total_members,
         COUNT(*) FILTER (WHERE category = 'WORKER') as workers_count,
         COUNT(*) FILTER (WHERE category = 'STAFF') as staff_count,
-        COUNT(*) FILTER (WHERE category = 'SPECIAL') as special_count,
+        COUNT(*) FILTER (WHERE category IN ('INSTITUTIONAL', 'SPECIAL', 'CORP')) as special_count,
         COALESCE(SUM(share_capital), 0) as total_share_capital,
         COALESCE(SUM(cum_thrift), 0) as total_cum_thrift,
         COALESCE(SUM(thrift_deposit), 0) as total_monthly_thrift,

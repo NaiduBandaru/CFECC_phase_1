@@ -37,7 +37,7 @@ export const EmployeeAvatar: React.FC<EmployeeAvatarProps> = ({
   const bgClass =
     category === 'STAFF'
       ? 'bg-purple-700'
-      : category === 'SPECIAL'
+      : category === 'SPECIAL' || category === 'INSTITUTIONAL' || category === 'CORP'
       ? 'bg-amber-600'
       : 'bg-navy-800';
 

@@ -532,9 +532,11 @@ export const EmployeeProfilePage: React.FC = () => {
                 <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
                   isStaff
                     ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                    : 'bg-blue-100 text-blue-800 border border-blue-200'
+                    : emp.category === 'WORKER'
+                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                      : 'bg-amber-100 text-amber-800 border border-amber-200'
                 }`}>
-                  {isStaff ? 'M Staff' : 'NM Staff'}
+                  {isStaff ? 'M Staff' : emp.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}
                 </span>
               )}
               {emp.hr_no && (
@@ -874,9 +876,9 @@ export const EmployeeProfilePage: React.FC = () => {
                 <div>
                   <span className="text-textSecondary font-medium block">Member Category</span>
                   <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                    isStaff ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+                    isStaff ? 'bg-purple-100 text-purple-800' : emp.category === 'WORKER' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
                   }`}>
-                    {isStaff ? 'M Staff (Management)' : 'NM Staff (Operations)'}
+                    {isStaff ? 'M Staff (Management)' : emp.category === 'WORKER' ? 'NM Staff (Operations)' : 'Corp / Club (Institutional)'}
                   </span>
                 </div>
                 <div>

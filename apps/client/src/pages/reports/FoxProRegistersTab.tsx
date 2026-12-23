@@ -22,7 +22,7 @@ export const FoxProRegistersTab: React.FC = () => {
   const [fromDate, setFromDate] = useState(monthStart);
   const [toDate, setToDate] = useState(today);
   const [itemCodeFilter, setItemCodeFilter] = useState('');
-  const [memberCategory, setMemberCategory] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF'>('ALL');
+  const [memberCategory, setMemberCategory] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF' | 'CORP'>('ALL');
   const [memberSortBy, setMemberSortBy] = useState<'EMP' | 'CS'>('EMP');
 
   const fetchReport = async () => {
@@ -162,6 +162,7 @@ export const FoxProRegistersTab: React.FC = () => {
                 <option value="ALL">All Members</option>
                 <option value="M_STAFF">M Staff Only</option>
                 <option value="NM_STAFF">NM Staff Only</option>
+                <option value="CORP">Corp / Club Only</option>
               </select>
               <select
                 value={memberSortBy}
@@ -425,7 +426,7 @@ export const FoxProRegistersTab: React.FC = () => {
                       <td className="p-2.5 font-mono font-bold">{r.employee_code}</td>
                       <td className="p-2.5 font-mono">{r.cs_no || '—'}</td>
                       <td className="p-2.5 font-semibold">{r.employee_name}</td>
-                      <td className="p-2.5">{r.category === 'STAFF' ? 'M Staff' : 'NM Staff'}</td>
+                      <td className="p-2.5">{r.category === 'STAFF' ? 'M Staff' : r.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}</td>
                       <td className="p-2.5 text-right font-mono">{r.bill_count}</td>
                       <td className="p-2.5 text-right font-mono font-bold">{formatCurrency(r.total_sales)}</td>
                     </tr>
@@ -465,7 +466,7 @@ export const FoxProRegistersTab: React.FC = () => {
                     <td className="p-2.5 font-mono font-bold">{r.employee_code}</td>
                     <td className="p-2.5 font-mono">{r.cs_no || '—'}</td>
                     <td className="p-2.5 font-semibold">{r.full_name}</td>
-                    <td className="p-2.5">{r.category === 'STAFF' ? 'M Staff' : 'NM Staff'}</td>
+                    <td className="p-2.5">{r.category === 'STAFF' ? 'M Staff' : r.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}</td>
                     <td className="p-2.5 text-right font-mono">{formatCurrency(r.credit_limit)}</td>
                     <td className="p-2.5 text-right font-mono font-bold">{formatCurrency(r.current_outstanding)}</td>
                   </tr>

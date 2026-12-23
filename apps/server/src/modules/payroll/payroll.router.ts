@@ -180,8 +180,8 @@ payrollRouter.get('/export-recovery-schedule', authenticateToken, async (req: Re
       res.setHeader('Content-Disposition', `attachment; filename="SUP_${period.month_year.replace('-', '')}.DAT"`);
       return res.send(lines.join('\r\n'));
     } else if (format === 'nm' || format === 'nmdata') {
-      // CIL Non-Management / Worker Corporate Payroll SDF File (NM<MMYY>.DAT)
-      const nmRows = rows.filter(r => r.CATEGORY !== 'STAFF' && r.CATEGORY !== '1');
+      // CIL Non-Management / Worker Corporate Payroll SDF File (NM<MMYY>.DAT) — strictly FoxPro Category '2'/'3'
+      const nmRows = rows.filter(r => r.CATEGORY === 'WORKER' || r.CATEGORY === '2' || r.CATEGORY === '3');
       const lines = nmRows.map(r => {
         const empCode = String(r.EMPCODE || '').padEnd(8, ' ').slice(0, 8);
         const cat = r.CATEGORY === 'SPECIAL' ? '3' : '2';
@@ -600,8 +600,8 @@ payrollRouter.get('/export-recovery-schedule', authenticateToken, async (req: Re
       res.setHeader('Content-Disposition', `attachment; filename="SUP_${period.month_year.replace('-', '')}.DAT"`);
       return res.send(lines.join('\r\n'));
     } else if (format === 'nm' || format === 'nmdata') {
-      // CIL Non-Management / Worker Corporate Payroll SDF File (NM<MMYY>.DAT)
-      const nmRows = rows.filter(r => r.CATEGORY !== 'STAFF' && r.CATEGORY !== '1');
+      // CIL Non-Management / Worker Corporate Payroll SDF File (NM<MMYY>.DAT) — strictly FoxPro Category '2'/'3'
+      const nmRows = rows.filter(r => r.CATEGORY === 'WORKER' || r.CATEGORY === '2' || r.CATEGORY === '3');
       const lines = nmRows.map(r => {
         const empCode = String(r.EMPCODE || '').padEnd(8, ' ').slice(0, 8);
         const cat = r.CATEGORY === 'SPECIAL' ? '3' : '2';
@@ -864,7 +864,7 @@ payrollRouter.get('/export-category-split', authenticateToken, async (req: Reque
   try {
     const { periodId, category = 'M_STAFF', format = 'csv' } = req.query;
     const isMStaff = category === 'M_STAFF' || category === 'STAFF' || category === '1';
-    const catFilter = isMStaff ? `e.category = 'STAFF'` : `e.category != 'STAFF'`;
+    const catFilter = isMStaff ? `e.category = 'STAFF'` : `e.category = 'WORKER'`;
 
     let rows: any[] = [];
     if (periodId) {

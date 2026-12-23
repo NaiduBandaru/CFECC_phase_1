@@ -22,6 +22,9 @@ import {
   Clock,
   User,
   ShoppingBag,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 
 const formatCurrency = (val: number | string | undefined | null) => {
@@ -79,7 +82,10 @@ export const BillingPage: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [dispatchingId, setDispatchingId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'M_STAFF' | 'NM_STAFF' | 'CORP'>('ALL');
+  const [sortKey, setSortKey] = useState<string>('net');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [nonZeroOnly, setNonZeroOnly] = useState<boolean>(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Statement Detail Modal
@@ -323,7 +329,7 @@ export const BillingPage: React.FC = () => {
       s.invoice_number,
       s.cs_no || '',
       s.employee_code,
-      s.category === 'STAFF' ? 'M Staff' : 'NM Staff',
+      s.category === 'STAFF' ? 'M Staff' : s.category === 'WORKER' ? 'NM Staff' : 'Corp / Club',
       `"${s.first_name} ${s.last_name !== '.' ? s.last_name : ''}".trim()`,
       s.mobile || '',
       parseFloat(s.current_purchases?.toString() || '0').toFixed(2),
@@ -359,20 +365,63 @@ export const BillingPage: React.FC = () => {
     0
   );
 
-  const filteredStatements = statements.filter((stmt: any) => {
-    if (categoryFilter === 'M_STAFF' && stmt.category !== 'STAFF') return false;
-    if (categoryFilter === 'NM_STAFF' && stmt.category === 'STAFF') return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      stmt.invoice_number?.toLowerCase().includes(q) ||
-      stmt.first_name?.toLowerCase().includes(q) ||
-      stmt.last_name?.toLowerCase().includes(q) ||
-      stmt.employee_code?.toLowerCase().includes(q) ||
-      stmt.cs_no?.toLowerCase().includes(q) ||
-      stmt.mobile?.includes(q)
-    );
-  });
+  const getColumnValue = (s: any, key: string): string | number => {
+    switch (key) {
+      case 'empCode': return s.employee_code || '';
+      case 'member': return `${s.first_name || ''} ${s.last_name || ''}`.trim().toLowerCase();
+      case 'bills': return parseFloat(s.current_purchases || 0);
+      case 'domestic': return parseFloat(s.domestic_installment || 0);
+      case 'oldDomestic': return parseFloat(s.old_domestic || 0);
+      case 'festMisc': return parseFloat(s.festival_advance || 0) + parseFloat(s.misc_deductions || 0);
+      case 'thrift': return parseFloat(s.thrift_deposit || 0);
+      case 'addShare': return parseFloat(s.additional_shares || 0);
+      case 'unrec': return parseFloat(s.unrecovered_dues || 0);
+      case 'gross': return parseFloat(s.gross_deduction || s.current_purchases || 0);
+      case 'coupon': return parseFloat(s.coupon_amount || 0);
+      case 'bank': return parseFloat(s.direct_receipt_payments || s.payments_received || 0);
+      case 'net': return parseFloat(s.net_recovery || s.closing_outstanding || 0);
+      case 'whatsapp': return ['SENT', 'DELIVERED', 'READ'].includes(s.whatsapp_status || '') ? 1 : 0;
+      default: return 0;
+    }
+  };
+
+  const handleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'empCode' || key === 'member' ? 'asc' : 'desc');
+    }
+  };
+
+  const filteredStatements = statements
+    .filter((stmt: any) => {
+      if (categoryFilter === 'M_STAFF' && stmt.category !== 'STAFF') return false;
+      if (categoryFilter === 'NM_STAFF' && stmt.category !== 'WORKER') return false;
+      if (categoryFilter === 'CORP' && (stmt.category === 'STAFF' || stmt.category === 'WORKER')) return false;
+      if (nonZeroOnly && !['empCode', 'member', 'whatsapp'].includes(sortKey)) {
+        const val = Number(getColumnValue(stmt, sortKey));
+        if (val === 0) return false;
+      }
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        stmt.invoice_number?.toLowerCase().includes(q) ||
+        stmt.first_name?.toLowerCase().includes(q) ||
+        stmt.last_name?.toLowerCase().includes(q) ||
+        stmt.employee_code?.toLowerCase().includes(q) ||
+        stmt.cs_no?.toLowerCase().includes(q) ||
+        stmt.mobile?.includes(q)
+      );
+    })
+    .sort((a: any, b: any) => {
+      const va = getColumnValue(a, sortKey);
+      const vb = getColumnValue(b, sortKey);
+      if (typeof va === 'string' && typeof vb === 'string') {
+        return sortDir === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va);
+      }
+      return sortDir === 'asc' ? Number(va) - Number(vb) : Number(vb) - Number(va);
+    });
 
   const foxproTotals = filteredStatements.reduce(
     (acc: any, s: any) => {
@@ -397,48 +446,108 @@ export const BillingPage: React.FC = () => {
   ).length;
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-navy-800">Monthly Employee Billing Engine</h2>
-          <p className="text-xs text-textSecondary mt-0.5">
-            End-of-month credit consolidation, statement computation, reconciliation & WhatsApp delivery
-          </p>
+    <div className="space-y-4">
+      {/* Unified Compact Header & Billing Cycle Control Bar */}
+      <div className="bg-surface p-4 rounded-cfecc border border-borderLine shadow-subtle space-y-3 print:hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-navy-800 leading-tight">Monthly Employee Billing Engine</h2>
+              <p className="text-[11px] text-textSecondary">
+                10-head cooperative credit consolidation, reconciliation &amp; WhatsApp statements
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => window.print()}
+              disabled={filteredStatements.length === 0}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-navy-800 text-white text-xs font-semibold hover:bg-navy-900 transition-colors shadow-2xs disabled:opacity-50"
+              title="Print all filtered member billing records"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print All</span>
+            </button>
+
+            <button
+              onClick={handleExportCsv}
+              disabled={statements.length === 0}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-surface border border-borderLine text-xs font-semibold text-textPrimary hover:bg-slate-50 transition-colors shadow-2xs disabled:opacity-50"
+              title="Export billing schedule to CSV"
+            >
+              <Download className="w-3.5 h-3.5 text-textSecondary" />
+              <span>Export CSV</span>
+            </button>
+
+            <button
+              onClick={() => setIsPaymentModalOpen(true)}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-surface border border-borderLine text-xs font-semibold text-textPrimary hover:bg-slate-50 transition-colors shadow-2xs"
+            >
+              <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Record Payment</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center space-x-2.5">
-          <button
-            onClick={handleExportCsv}
-            disabled={statements.length === 0}
-            className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-surface border border-borderLine text-xs font-semibold text-textPrimary hover:bg-slate-50 transition-colors shadow-subtle disabled:opacity-50"
-            title="Export billing schedule to CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-textSecondary" />
-            <span>Export CSV</span>
-          </button>
+        <div className="pt-3 border-t border-borderLine flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Calendar className="w-4 h-4 text-primary flex-shrink-0" />
+            <select
+              value={selectedPeriodId}
+              onChange={(e) => setSelectedPeriodId(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold text-navy-800 bg-slate-50 border border-borderLine rounded-lg focus:outline-none focus:ring-1 focus:ring-primary max-w-sm"
+            >
+              {periods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.period_name} ({p.period_code}) &bull; {p.status}
+                </option>
+              ))}
+            </select>
+            {selectedPeriod && (
+              <>
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+                  {selectedPeriod.start_date} &rarr; {selectedPeriod.end_date}
+                </span>
+                <StatusBadge status={selectedPeriod.status} />
+              </>
+            )}
+          </div>
 
-          <button
-            onClick={() => setIsPaymentModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-surface border border-borderLine text-xs font-semibold text-textPrimary hover:bg-slate-50 transition-colors shadow-subtle"
-          >
-            <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Record Payment</span>
-          </button>
+          {selectedPeriod && (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="text-right pr-3 border-r border-borderLine">
+                <span className="text-[10px] text-textSecondary uppercase block font-semibold">Total Outstanding Billed</span>
+                <span className="text-sm font-black text-navy-800 tabular-nums font-mono">
+                  {formatCurrency(totalPeriodBilled)}
+                </span>
+              </div>
 
-          <button
-            onClick={openNewPeriodModal}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-hover transition-colors shadow-subtle"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Billing Period</span>
-          </button>
+              <button
+                onClick={handleGenerateBilling}
+                disabled={isProcessing || selectedPeriod.status === 'FINALIZED'}
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-navy-800 text-white text-xs font-semibold hover:bg-navy-900 transition-colors shadow-2xs disabled:opacity-50"
+              >
+                <Play className="w-3.5 h-3.5 text-primary" />
+                <span>{isProcessing ? 'Computing...' : 'Run Billing Engine'}</span>
+              </button>
+
+              <button
+                onClick={handleFinalizeBilling}
+                disabled={isProcessing || selectedPeriod.status === 'FINALIZED'}
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors shadow-2xs disabled:opacity-50"
+              >
+                <CheckCircle className="w-3.5 h-3.5" />
+                <span>Finalize &amp; Approve</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {message && (
         <div
-          className={`p-3.5 rounded-lg border text-xs flex items-center justify-between ${
+          className={`p-3 rounded-lg border text-xs flex items-center justify-between print:hidden ${
             message.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-status-danger'
@@ -454,71 +563,17 @@ export const BillingPage: React.FC = () => {
         </div>
       )}
 
-      {/* Period Selection & Control Panel */}
-      <div className="bg-surface p-5 rounded-cfecc border border-borderLine shadow-subtle flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center space-x-3 w-full md:w-auto">
-          <Calendar className="w-5 h-5 text-primary flex-shrink-0" />
-          <div className="w-full sm:w-80">
-            <label className="block text-[10px] font-bold text-textSecondary uppercase tracking-wider mb-1">
-              Active Billing Cycle
-            </label>
-            <select
-              value={selectedPeriodId}
-              onChange={(e) => setSelectedPeriodId(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs font-bold text-navy-800 bg-slate-50 border border-borderLine rounded-lg focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {periods.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.period_name} ({p.period_code}) &bull; {p.status}
-                </option>
-              ))}
-            </select>
-            {selectedPeriod && (
-              <div className="flex items-center space-x-2 mt-1.5">
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                  Cycle: {selectedPeriod.start_date} &rarr; {selectedPeriod.end_date}
-                </span>
-                <StatusBadge status={selectedPeriod.status} />
-              </div>
-            )}
-          </div>
+      {/* Statements Table */}
+      <div className="bg-surface rounded-cfecc border border-borderLine shadow-subtle overflow-hidden print:border-none print:shadow-none">
+        {/* Print-Only Header */}
+        <div className="hidden print:block text-center py-3 border-b border-slate-300">
+          <h2 className="text-sm font-black uppercase">{STORE_INFO.name}</h2>
+          <p className="text-[11px] font-bold">
+            Monthly Employee Billing Statement &bull; {selectedPeriod?.period_name || selectedPeriod?.period_code} ({filteredStatements.length} Members)
+          </p>
         </div>
 
-        {selectedPeriod && (
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="text-right pr-4 border-r border-borderLine">
-              <span className="text-[10px] text-textSecondary uppercase block font-semibold">Total Outstanding Billed</span>
-              <span className="text-sm font-bold text-navy-800 tabular-nums">
-                {formatCurrency(totalPeriodBilled)}
-              </span>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={handleGenerateBilling}
-                disabled={isProcessing || selectedPeriod.status === 'FINALIZED'}
-                className="flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-navy-800 text-white text-xs font-semibold hover:bg-navy-900 transition-colors shadow-subtle disabled:opacity-50"
-              >
-                <Play className="w-3.5 h-3.5 text-primary" />
-                <span>{isProcessing ? 'Computing...' : 'Run Billing Engine'}</span>
-              </button>
-
-              <button
-                onClick={handleFinalizeBilling}
-                disabled={isProcessing || selectedPeriod.status === 'FINALIZED'}
-                className="flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors shadow-subtle disabled:opacity-50"
-              >
-                <CheckCircle className="w-3.5 h-3.5" />
-                <span>Finalize & Approve</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Statements Table */}
-      <div className="bg-surface rounded-cfecc border border-borderLine shadow-subtle overflow-hidden">
-        <div className="p-4 border-b border-borderLine flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="p-3.5 border-b border-borderLine flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
           <div>
             <h3 className="text-sm font-bold text-navy-800">
               Consolidated Employee Statements & Ledger Reconciliations
@@ -531,7 +586,7 @@ export const BillingPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             {/* Category Filter Pills */}
             <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-borderLine text-[11px]">
-              {(['ALL', 'M_STAFF', 'NM_STAFF'] as const).map((cat) => (
+              {(['ALL', 'M_STAFF', 'NM_STAFF', 'CORP'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -542,10 +597,25 @@ export const BillingPage: React.FC = () => {
                       : 'text-textSecondary hover:text-navy-800'
                   }`}
                 >
-                  {cat === 'ALL' ? 'All' : cat === 'M_STAFF' ? 'M Staff' : 'NM Staff'}
+                  {cat === 'ALL' ? 'All' : cat === 'M_STAFF' ? 'M Staff' : cat === 'NM_STAFF' ? 'NM Staff' : 'Corp / Club'}
                 </button>
               ))}
             </div>
+
+            {!['empCode', 'member', 'whatsapp'].includes(sortKey) && (
+              <button
+                type="button"
+                onClick={() => setNonZeroOnly((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all ${
+                  nonZeroOnly
+                    ? 'bg-primary text-white border-primary shadow-2xs'
+                    : 'bg-slate-50 text-textSecondary border-borderLine hover:text-navy-800'
+                }`}
+                title="Show only members with non-zero values in the currently sorted column"
+              >
+                Non-Zero Only
+              </button>
+            )}
 
             {/* Search Input */}
             <div className="relative">
@@ -570,25 +640,46 @@ export const BillingPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-270px)] min-h-[360px]">
-          <table className="w-full text-left text-xs border-collapse min-w-[1000px]">
+        <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-270px)] min-h-[360px] print:max-h-none print:overflow-visible">
+          <table className="w-full text-left text-xs border-collapse min-w-[1000px] print:min-w-full print:text-[10px]">
             <thead className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-xs border-b border-borderLine shadow-2xs">
-              <tr className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">
-                <th className="py-2.5 px-3">Emp / CS #</th>
-                <th className="py-2.5 px-3">Member</th>
-                <th className="py-2.5 px-2.5 text-right">Bills Amt</th>
-                <th className="py-2.5 px-2.5 text-right">Domestic</th>
-                <th className="py-2.5 px-2.5 text-right">Old Dom.</th>
-                <th className="py-2.5 px-2.5 text-right">Fest/Misc</th>
-                <th className="py-2.5 px-2.5 text-right">Thrift</th>
-                <th className="py-2.5 px-2.5 text-right">Add Share</th>
-                <th className="py-2.5 px-2.5 text-right">Unrec.</th>
-                <th className="py-2.5 px-2.5 text-right">Gross Ded</th>
-                <th className="py-2.5 px-2.5 text-right text-emerald-700">Coupon (-)</th>
-                <th className="py-2.5 px-2.5 text-right text-emerald-700">Bank (-)</th>
-                <th className="py-2.5 px-3 text-right font-black text-navy-900">Net Recovery</th>
-                <th className="py-2.5 px-2.5 text-center">WhatsApp</th>
-                <th className="py-2.5 px-2.5 text-center">View</th>
+              <tr className="text-[10px] font-bold text-slate-700 uppercase tracking-wider select-none">
+                {[
+                  { key: 'empCode', label: 'Emp / CS #', align: 'left', cls: 'px-3' },
+                  { key: 'member', label: 'Member', align: 'left', cls: 'px-3' },
+                  { key: 'net', label: 'Net Recovery', align: 'right', cls: 'px-3 font-black text-amber-900 bg-amber-100/60' },
+                  { key: 'bills', label: 'Bills Amt', align: 'right', cls: 'px-2.5' },
+                  { key: 'domestic', label: 'Domestic', align: 'right', cls: 'px-2.5' },
+                  { key: 'oldDomestic', label: 'Old Dom.', align: 'right', cls: 'px-2.5' },
+                  { key: 'festMisc', label: 'Fest/Misc', align: 'right', cls: 'px-2.5' },
+                  { key: 'thrift', label: 'Thrift', align: 'right', cls: 'px-2.5' },
+                  { key: 'addShare', label: 'Add Share', align: 'right', cls: 'px-2.5' },
+                  { key: 'unrec', label: 'Unrec.', align: 'right', cls: 'px-2.5' },
+                  { key: 'gross', label: 'Gross Ded', align: 'right', cls: 'px-2.5' },
+                  { key: 'bank', label: 'Bank (-)', align: 'right', cls: 'px-2.5 text-emerald-700' },
+                  { key: 'coupon', label: 'Coupon (-)', align: 'right', cls: 'px-2.5 text-emerald-700' },
+                  { key: 'whatsapp', label: 'WhatsApp', align: 'center', cls: 'px-2.5' },
+                ].map((col) => {
+                  const isActive = sortKey === col.key;
+                  return (
+                    <th
+                      key={col.key}
+                      onClick={() => handleSort(col.key)}
+                      className={`py-2.5 ${col.cls} cursor-pointer hover:bg-slate-200/70 transition-colors whitespace-nowrap ${col.key === 'whatsapp' ? 'print:hidden' : ''}`}
+                      title={`Click to sort by ${col.label}`}
+                    >
+                      <div className={`inline-flex items-center gap-1 ${col.align === 'right' ? 'justify-end w-full' : col.align === 'center' ? 'justify-center w-full' : ''}`}>
+                        <span>{col.label}</span>
+                        {isActive ? (
+                          sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-primary" /> : <ArrowDown className="w-3 h-3 text-primary" />
+                        ) : (
+                          <ArrowUpDown className="w-2.5 h-2.5 text-slate-400 opacity-60" />
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th className="py-2.5 px-2.5 text-center print:hidden">View</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-borderLine">
@@ -634,11 +725,22 @@ export const BillingPage: React.FC = () => {
                           {stmt.first_name} {stmt.last_name !== '.' ? stmt.last_name : ''}
                         </div>
                         <div className="text-[10px] text-textSecondary flex items-center space-x-1">
-                          <span className={`px-1 rounded font-semibold ${stmt.category === 'STAFF' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
-                            {stmt.category === 'STAFF' ? 'M Staff' : 'NM Staff'}
+                          <span className={`px-1 rounded font-semibold ${
+                            stmt.category === 'STAFF'
+                              ? 'bg-purple-100 text-purple-800'
+                              : stmt.category === 'WORKER'
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {stmt.category === 'STAFF' ? 'M Staff' : stmt.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}
                           </span>
                           <span className="font-mono">{stmt.invoice_number}</span>
                         </div>
+                      </td>
+                      <td className={`py-2.5 px-3 text-right tabular-nums font-black bg-amber-50/60 ${
+                        netRec < 0 ? 'text-emerald-700' : 'text-amber-900'
+                      }`}>
+                        {formatCurrency(netRec)}
                       </td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums font-semibold text-primary">
                         {formatCurrency(stmt.current_purchases)}
@@ -650,12 +752,9 @@ export const BillingPage: React.FC = () => {
                       <td className="py-2.5 px-2.5 text-right tabular-nums">{formatCurrency(stmt.additional_shares)}</td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums">{formatCurrency(stmt.unrecovered_dues)}</td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums font-semibold text-slate-700">{formatCurrency(grossDed)}</td>
-                      <td className="py-2.5 px-2.5 text-right tabular-nums text-emerald-700">{formatCurrency(stmt.coupon_amount)}</td>
                       <td className="py-2.5 px-2.5 text-right tabular-nums text-emerald-700">{formatCurrency(bankPaid)}</td>
-                      <td className="py-2.5 px-3 text-right tabular-nums font-black text-navy-900 bg-slate-50/60">
-                        {formatCurrency(netRec)}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-2.5 px-2.5 text-right tabular-nums text-emerald-700">{formatCurrency(stmt.coupon_amount)}</td>
+                      <td className="py-2.5 px-2.5 text-center print:hidden" onClick={(e) => e.stopPropagation()}>
                         {isDelivered ? (
                           <span className="inline-flex items-center text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                             <CheckCircle className="w-3 h-3 mr-0.5 text-emerald-600" />
@@ -672,7 +771,7 @@ export const BillingPage: React.FC = () => {
                           </button>
                         )}
                       </td>
-                      <td className="py-2.5 px-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-2.5 px-2.5 text-center print:hidden" onClick={(e) => e.stopPropagation()}>
                         <button
                           onClick={() => handleViewStatement(stmt.id)}
                           className="p-1 rounded text-textSecondary hover:text-navy-800 hover:bg-slate-100 transition-colors"
@@ -689,6 +788,7 @@ export const BillingPage: React.FC = () => {
               <tfoot className="sticky bottom-0 z-10 bg-navy-900 text-white font-mono text-[11px] font-bold">
                 <tr>
                   <td colSpan={2} className="py-2.5 px-3 uppercase tracking-wider">TOTALS ({filteredStatements.length} Members)</td>
+                  <td className="py-2.5 px-3 text-right text-amber-300 font-black">{formatCurrency(foxproTotals.net)}</td>
                   <td className="py-2.5 px-2.5 text-right">{formatCurrency(foxproTotals.bills)}</td>
                   <td className="py-2.5 px-2.5 text-right">{formatCurrency(foxproTotals.domestic)}</td>
                   <td className="py-2.5 px-2.5 text-right">{formatCurrency(foxproTotals.oldDomestic)}</td>
@@ -697,10 +797,9 @@ export const BillingPage: React.FC = () => {
                   <td className="py-2.5 px-2.5 text-right">{formatCurrency(foxproTotals.addShare)}</td>
                   <td className="py-2.5 px-2.5 text-right">{formatCurrency(foxproTotals.unrec)}</td>
                   <td className="py-2.5 px-2.5 text-right">{formatCurrency(foxproTotals.gross)}</td>
-                  <td className="py-2.5 px-2.5 text-right text-emerald-300">{formatCurrency(foxproTotals.coupon)}</td>
                   <td className="py-2.5 px-2.5 text-right text-emerald-300">{formatCurrency(foxproTotals.bank)}</td>
-                  <td className="py-2.5 px-3 text-right text-amber-300 font-black">{formatCurrency(foxproTotals.net)}</td>
-                  <td colSpan={2} />
+                  <td className="py-2.5 px-2.5 text-right text-emerald-300">{formatCurrency(foxproTotals.coupon)}</td>
+                  <td colSpan={2} className="print:hidden" />
                 </tr>
               </tfoot>
             )}
@@ -708,7 +807,7 @@ export const BillingPage: React.FC = () => {
         </div>
 
         {/* Standard Floating Summary Footer */}
-        <div className="sticky bottom-0 z-10 bg-slate-50/95 backdrop-blur-xs border-t border-borderLine px-4 py-2.5 flex items-center justify-between text-xs text-textSecondary select-none">
+        <div className="sticky bottom-0 z-10 bg-slate-50/95 backdrop-blur-xs border-t border-borderLine px-4 py-2.5 flex items-center justify-between text-xs text-textSecondary select-none print:hidden">
           <div>
             Showing <span className="font-bold text-navy-800 font-mono">{filteredStatements.length}</span> member statements &bull; Total Closing Outstanding:{' '}
             <strong className="text-navy-900 font-mono text-sm font-black">
@@ -729,7 +828,7 @@ export const BillingPage: React.FC = () => {
         onClose={() => setIsDetailModalOpen(false)}
         title="Employee Monthly Store Statement"
         subtitle={statementDetails?.statement?.invoice_number || 'Statement Details'}
-        maxWidth="xl"
+        maxWidth="4xl"
       >
         {loadingDetails ? (
           <div className="py-12 text-center text-textSecondary">
@@ -750,28 +849,35 @@ export const BillingPage: React.FC = () => {
               </div>
 
               {/* Employee Info Grid */}
-              <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-borderLine text-[11px]">
-                <div className="space-y-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-lg border border-borderLine text-[11px]">
+                <div className="space-y-1 min-w-0">
                   <div className="text-textSecondary flex items-center space-x-1">
                     <User className="w-3.5 h-3.5 text-primary" />
                     <span>Employee:</span>
                   </div>
-                  <div className="font-bold text-navy-800 text-xs flex items-center space-x-1.5">
-                    <span>{statementDetails.statement.first_name} {statementDetails.statement.last_name}</span>
-                    {statementDetails.statement.cs_no && (
-                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-200 text-slate-800">
+                  <div className="font-bold text-navy-800 text-xs flex flex-wrap items-center gap-1.5">
+                    <span className="truncate">
+                      {statementDetails.statement.first_name}
+                      {statementDetails.statement.last_name && statementDetails.statement.last_name !== '.' ? ` ${statementDetails.statement.last_name}` : ''}
+                    </span>
+                    {statementDetails.statement.cs_no && statementDetails.statement.cs_no !== '0' && (
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 whitespace-nowrap">
                         CS #{statementDetails.statement.cs_no}
                       </span>
                     )}
                   </div>
-                  <div className="text-textSecondary font-mono text-[10px]">
-                    ID: {statementDetails.statement.employee_code}
-                    {statementDetails.statement.grade && (
-                      <span className="ml-1 px-1 py-0.2 rounded font-semibold bg-navy-100 text-navy-800">
-                        {statementDetails.statement.grade === 'M' ? 'Mgmt (M)' : statementDetails.statement.grade === 'NM' ? 'Worker (NM)' : statementDetails.statement.grade}
-                      </span>
-                    )}
-                    &bull; Dept: {statementDetails.statement.department_name || 'N/A'}
+                  <div className="text-textSecondary font-mono text-[10px] flex flex-wrap items-center gap-1.5">
+                    <span>ID: {statementDetails.statement.employee_code}</span>
+                    <span className={`px-1.5 py-0.2 rounded font-semibold ${
+                      statementDetails.statement.category === 'STAFF'
+                        ? 'bg-purple-100 text-purple-800'
+                        : statementDetails.statement.category === 'WORKER'
+                        ? 'bg-blue-100 text-blue-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {statementDetails.statement.category === 'STAFF' ? 'M Staff' : statementDetails.statement.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}
+                    </span>
+                    <span>&bull; Dept: {statementDetails.statement.department_name || 'N/A'}</span>
                   </div>
                 </div>
 
@@ -830,29 +936,29 @@ export const BillingPage: React.FC = () => {
                     No store credit receipts logged in this billing window.
                   </div>
                 ) : (
-                  <div className="border border-borderLine rounded-lg overflow-hidden">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-[10px] uppercase font-bold text-slate-700 border-b border-borderLine">
+                  <div className="border border-borderLine rounded-lg overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-100 text-[10px] uppercase font-bold text-slate-700 border-b border-borderLine">
                         <tr>
-                          <th className="py-2 px-3">Invoice #</th>
-                          <th className="py-2 px-3">Date</th>
-                          <th className="py-2 px-3 text-center">Items</th>
-                          <th className="py-2 px-3 text-right">Subtotal</th>
-                          <th className="py-2 px-3 text-right">Tax</th>
-                          <th className="py-2 px-3 text-right">Total Amount</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Invoice #</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Date</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">Items</th>
+                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Subtotal</th>
+                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Tax</th>
+                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Total Amount</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-borderLine">
                         {statementDetails.sales.map((sl: any) => (
                           <tr key={sl.id} className="hover:bg-slate-50">
-                            <td className="py-2 px-3 font-mono font-semibold text-primary">{sl.invoice_number}</td>
-                            <td className="py-2 px-3 text-textSecondary">
+                            <td className="py-2 px-3 font-mono font-semibold text-primary whitespace-nowrap">{sl.invoice_number}</td>
+                            <td className="py-2 px-3 text-textSecondary whitespace-nowrap">
                               {formatISTDate(sl.created_at)}
                             </td>
-                            <td className="py-2 px-3 text-center font-mono">{sl.item_count || 1} line(s)</td>
-                            <td className="py-2 px-3 text-right font-mono text-textSecondary">{formatCurrency(sl.subtotal)}</td>
-                            <td className="py-2 px-3 text-right font-mono text-textSecondary">{formatCurrency(sl.tax_amount)}</td>
-                            <td className="py-2 px-3 text-right font-mono font-bold text-navy-800">{formatCurrency(sl.total_amount)}</td>
+                            <td className="py-2 px-3 text-center font-mono whitespace-nowrap">{sl.item_count || 1} line(s)</td>
+                            <td className="py-2 px-3 text-right font-mono text-textSecondary whitespace-nowrap">{formatCurrency(sl.subtotal)}</td>
+                            <td className="py-2 px-3 text-right font-mono text-textSecondary whitespace-nowrap">{formatCurrency(sl.tax_amount)}</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-navy-800 whitespace-nowrap">{formatCurrency(sl.total_amount)}</td>
                           </tr>
                         ))}
                       </tbody>

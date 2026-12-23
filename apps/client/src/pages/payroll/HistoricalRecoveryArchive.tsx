@@ -240,7 +240,7 @@ export const HistoricalRecoveryArchive: React.FC = () => {
                         className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
                           r.category === 'STAFF'
                             ? 'bg-purple-100 text-purple-800'
-                            : r.category === 'SPECIAL'
+                            : r.category === 'SPECIAL' || r.category === 'INSTITUTIONAL' || r.category === 'CORP'
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-blue-100 text-blue-800'
                         }`}

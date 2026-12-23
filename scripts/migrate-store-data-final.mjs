@@ -313,6 +313,7 @@ async function migrateDatabase(db, dbLabel) {
     let p = 1;
     for (let j = 0; j < chunk.length; j++) {
       const e = chunk[j];
+      if ((!e.ENO && !e.NAME) || e.ENO === '99999999') continue;
       let empCode = e.ENO;
       const csNo = e.CSNO || null;
       if (!empCode) empCode = csNo ? `CFE-${csNo}` : `EMP-${String(i + j + 1).padStart(4, '0')}`;
@@ -321,9 +322,9 @@ async function migrateDatabase(db, dbLabel) {
       const parts = fullName.split(' ');
       const firstName = parts[0] || fullName;
       const lastName = parts.slice(1).join(' ') || '.';
-      // Restrict to M Staff ('STAFF') and NM Staff ('WORKER')
-      const category = e.CATEGORY === '1' ? 'STAFF' : 'WORKER';
-      const grade = e.CATEGORY === '1' ? 'M' : 'NM';
+      // FoxPro Categories: '1' = M Staff ('STAFF'), '2'/'3' = NM Staff ('WORKER'), '0'/'' = Corporate/Club ('INSTITUTIONAL')
+      const category = e.CATEGORY === '1' ? 'STAFF' : (e.CATEGORY === '2' || e.CATEGORY === '3') ? 'WORKER' : 'INSTITUTIONAL';
+      const grade = e.CATEGORY === '1' ? 'M' : (e.CATEGORY === '2' || e.CATEGORY === '3') ? 'NM' : 'Corp';
 
       const shareCap = parseFloat(e.SHARECAP) || 0;
       const cumThrift = parseFloat(e.CUMTHRIFT) || 0;

@@ -671,7 +671,9 @@ reportsRouter.get('/foxpro/member-list', authenticateToken, async (req: Request,
     if (category === 'M_STAFF' || category === 'STAFF') {
       whereSql += ` AND category = 'STAFF'`;
     } else if (category === 'NM_STAFF' || category === 'WORKER') {
-      whereSql += ` AND category != 'STAFF'`;
+      whereSql += ` AND category = 'WORKER'`;
+    } else if (category === 'CORP' || category === 'INSTITUTIONAL') {
+      whereSql += ` AND category NOT IN ('STAFF', 'WORKER')`;
     }
 
     if (sortBy === 'CS') {
