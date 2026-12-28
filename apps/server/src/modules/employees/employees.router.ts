@@ -259,7 +259,7 @@ employeesRouter.get('/summary', authenticateToken, async (req: Request, res: Res
         COALESCE(SUM(share_capital), 0) as total_share_capital,
         COALESCE(SUM(cum_thrift), 0) as total_cum_thrift,
         COALESCE(SUM(thrift_deposit), 0) as total_monthly_thrift,
-        COALESCE(SUM(current_month_bills), 0) as total_month_bills,
+        COALESCE(SUM(GREATEST(COALESCE(current_month_bills, 0), COALESCE(current_outstanding, 0))), 0) as total_month_bills,
         COALESCE(SUM(domestic_balance), 0) as total_domestic_advance,
         COALESCE(SUM(festival_advance_balance), 0) as total_festival_advance,
         COALESCE(SUM(current_outstanding), 0) as total_outstanding,

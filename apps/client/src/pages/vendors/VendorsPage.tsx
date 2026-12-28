@@ -1327,12 +1327,13 @@ export const VendorsPage: React.FC = () => {
                           itm.last_order_date || '',
                         ];
                       });
-                      const csvContent =
-                        'data:text/csv;charset=utf-8,' +
+                      const csvString =
+                        '\ufeff' +
                         [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-                      const encodedUri = encodeURI(csvContent);
+                      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+                      const url = URL.createObjectURL(blob);
                       const link = document.createElement('a');
-                      link.setAttribute('href', encodedUri);
+                      link.href = url;
                       link.setAttribute(
                         'download',
                         `${profileData.vendor.vendor_code}_Supplied_Products_${new Date().toISOString().slice(0, 10)}.csv`
@@ -1340,6 +1341,7 @@ export const VendorsPage: React.FC = () => {
                       document.body.appendChild(link);
                       link.click();
                       document.body.removeChild(link);
+                      URL.revokeObjectURL(url);
                     };
 
                     return (

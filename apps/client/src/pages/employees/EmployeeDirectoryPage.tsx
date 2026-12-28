@@ -413,10 +413,31 @@ export const EmployeeDirectoryPage: React.FC = () => {
     }
   };
 
-  const exportToCSV = () => {
-    const listToExport = selectedIds.length > 0 
-      ? employees.filter(e => selectedIds.includes(e.id))
-      : employees;
+  const exportToCSV = async () => {
+    let listToExport = selectedIds.length > 0
+      ? employees.filter((e) => selectedIds.includes(e.id))
+      : [];
+
+    if (selectedIds.length === 0) {
+      try {
+        const res = await api.get('/employees', {
+          params: {
+            page: 1,
+            limit: 5000,
+            search: search || undefined,
+            category: category !== 'ALL' ? category : undefined,
+            balanceFilter: balanceFilter !== 'ALL' ? balanceFilter : undefined,
+            creditEligibility: creditEligibility !== 'ALL' ? creditEligibility : undefined,
+            status: status !== 'ALL' ? status : undefined,
+            sortBy,
+            sortOrder,
+          },
+        });
+        listToExport = res.data?.data || employees;
+      } catch {
+        listToExport = employees;
+      }
+    }
 
     const headers = [
       'Member Code',
@@ -437,33 +458,43 @@ export const EmployeeDirectoryPage: React.FC = () => {
       'Account Status',
     ];
 
-    const rows = listToExport.map(e => [
-      `"${e.employee_code}"`,
-      `"${e.cs_no || ''}"`,
-      `"${e.hr_no || ''}"`,
-      `"${e.first_name} ${e.last_name !== '.' ? e.last_name : ''}".trim()`,
-      `"${e.category || 'WORKER'}"`,
-      parseFloat((e.share_capital || 0).toString()).toFixed(2),
-      parseFloat((e.thrift_deposit || 0).toString()).toFixed(2),
-      parseFloat((e.cum_thrift || 0).toString()).toFixed(2),
-      parseFloat((e.current_month_bills || 0).toString()).toFixed(2),
-      parseFloat((e.domestic_balance || 0).toString()).toFixed(2),
-      parseFloat((e.festival_advance_balance || 0).toString()).toFixed(2),
-      parseFloat((e.credit_limit || 0).toString()).toFixed(2),
-      parseFloat((e.current_outstanding || 0).toString()).toFixed(2),
-      parseFloat((e.available_credit || 0).toString()).toFixed(2),
-      e.credit_enabled ? 'ELIGIBLE' : 'BLOCKED',
-      e.employment_status,
-    ]);
+    const rows = listToExport.map((e) => {
+      const fullName = `${e.first_name || ''} ${e.last_name && e.last_name !== '.' ? e.last_name : ''}`.trim().replace(/"/g, '""');
+      const catLabel = e.category === 'STAFF' ? 'M Staff' : e.category === 'WORKER' ? 'NM Staff' : 'Corp / Club';
+      const monthBillsVal = Math.max(
+        parseFloat((e.current_month_bills || 0).toString()),
+        parseFloat((e.current_outstanding || 0).toString())
+      );
+      return [
+        `"${e.employee_code || ''}"`,
+        `"${e.cs_no || ''}"`,
+        `"${e.hr_no || ''}"`,
+        `"${fullName}"`,
+        `"${catLabel}"`,
+        parseFloat((e.share_capital || 0).toString()).toFixed(2),
+        parseFloat((e.thrift_deposit || 0).toString()).toFixed(2),
+        parseFloat((e.cum_thrift || 0).toString()).toFixed(2),
+        monthBillsVal.toFixed(2),
+        parseFloat((e.domestic_balance || 0).toString()).toFixed(2),
+        parseFloat((e.festival_advance_balance || 0).toString()).toFixed(2),
+        parseFloat((e.credit_limit || 0).toString()).toFixed(2),
+        parseFloat((e.current_outstanding || 0).toString()).toFixed(2),
+        parseFloat((e.available_credit || 0).toString()).toFixed(2),
+        e.credit_enabled ? 'ELIGIBLE' : 'BLOCKED',
+        e.employment_status || 'ACTIVE',
+      ];
+    });
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvString = '\ufeff' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `cfecc_cooperative_members_${new Date().toISOString().split('T')[0]}.csv`);
+    link.href = url;
+    link.setAttribute('download', `cfecc_members_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleResetFilters = () => {
@@ -560,12 +591,12 @@ export const EmployeeDirectoryPage: React.FC = () => {
           <div className="text-xl font-extrabold text-navy-900 tabular-nums">
             {summary ? summary.totalMembers.toLocaleString('en-IN') : '692'}
           </div>
-          <div className="text-[10px] text-textSecondary mt-1 flex items-center space-x-1 font-semibold">
-            <span className="text-purple-600">{summary?.staffCount ?? 376} M Staff</span>
+          <div className="text-[10px] text-textSecondary mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-semibold">
+            <span className="text-purple-600 whitespace-nowrap">{summary?.staffCount ?? 376} M Staff</span>
             <span>•</span>
-            <span className="text-blue-600">{summary?.workersCount ?? 290} NM Staff</span>
+            <span className="text-blue-600 whitespace-nowrap">{summary?.workersCount ?? 290} NM Staff</span>
             <span>•</span>
-            <span className="text-amber-600">{summary?.specialCount ?? 17} Corp / Club</span>
+            <span className="text-amber-600 whitespace-nowrap">{summary?.specialCount ?? 17} Corp / Club</span>
           </div>
         </div>
 
@@ -1014,10 +1045,10 @@ export const EmployeeDirectoryPage: React.FC = () => {
                   const isSelected = selectedIds.includes(emp.id);
                   const shareCap = parseFloat((emp.share_capital || 0).toString());
                   const thriftDep = parseFloat((emp.thrift_deposit || 0).toString());
-                  const monthBills = parseFloat((emp.current_month_bills || 0).toString());
+                  const outstanding = parseFloat((emp.current_outstanding || 0).toString());
+                  const monthBills = Math.max(parseFloat((emp.current_month_bills || 0).toString()), outstanding);
                   const domesticAdv = parseFloat((emp.domestic_balance || 0).toString());
                   const creditLimit = parseFloat((emp.credit_limit || 0).toString());
-                  const outstanding = parseFloat((emp.current_outstanding || 0).toString());
                   const available = parseFloat((emp.available_credit || 0).toString());
 
                   return (

@@ -352,16 +352,40 @@ export const ReportsPage: React.FC = () => {
           r.payment_status,
         ]);
       }
+    } else if (activeReport === 'sales') {
+      headers = ['Section', 'Item Code / Tender', 'Description', 'Transactions / Qty Sold', 'Amount / Revenue (INR)'];
+      const tenderRows = (salesData.paymentModeSummary || []).map((m: any) => [
+        'PAYMENT_TENDER',
+        `"${m.payment_mode}"`,
+        `"${m.payment_mode.replace('_', ' ')}"`,
+        m.invoice_count,
+        parseFloat(m.total_amount || '0').toFixed(2),
+      ]);
+      const itemRows = (salesData.topSellingItems || []).map((itm: any, idx: number) => [
+        `TOP_SELLER_${idx + 1}`,
+        `"${itm.item_code || ''}"`,
+        `"${(itm.item_name || '').replace(/"/g, '""')}"`,
+        parseFloat(itm.total_quantity_sold || '0'),
+        parseFloat(itm.total_revenue || '0').toFixed(2),
+      ]);
+      rows = [...tenderRows, ...itemRows];
     }
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    if (headers.length === 0) {
+      alert('Please use the export / print button inside this report tab.');
+      return;
+    }
+
+    const csvString = '\ufeff' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+    const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.href = url;
     link.setAttribute('download', filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -385,15 +409,14 @@ export const ReportsPage: React.FC = () => {
       </div>
 
       {/* Primary Report Category Selector */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {/* 1. Purchase Reports Suite */}
         <button
           onClick={() => handleTabChange('purchases')}
-          className={`p-4 rounded-cfecc border text-left transition-all ${
-            activeReport === 'purchases'
+          className={`p-4 rounded-cfecc border text-left transition-all ${activeReport === 'purchases'
               ? 'bg-blue-50/70 border-primary shadow-subtle ring-1 ring-primary/20'
               : 'bg-surface border-borderLine hover:bg-slate-50'
-          }`}
+            }`}
         >
           <div className="flex items-center space-x-2">
             <FileSpreadsheet className={`w-4 h-4 ${activeReport === 'purchases' ? 'text-primary' : 'text-textSecondary'}`} />
@@ -405,11 +428,10 @@ export const ReportsPage: React.FC = () => {
         {/* 2. Employee Outstanding */}
         <button
           onClick={() => handleTabChange('outstanding')}
-          className={`p-4 rounded-cfecc border text-left transition-all ${
-            activeReport === 'outstanding'
+          className={`p-4 rounded-cfecc border text-left transition-all ${activeReport === 'outstanding'
               ? 'bg-blue-50/70 border-primary shadow-subtle ring-1 ring-primary/20'
               : 'bg-surface border-borderLine hover:bg-slate-50'
-          }`}
+            }`}
         >
           <div className="flex items-center space-x-2">
             <CreditCard className={`w-4 h-4 ${activeReport === 'outstanding' ? 'text-primary' : 'text-textSecondary'}`} />
@@ -421,11 +443,10 @@ export const ReportsPage: React.FC = () => {
         {/* 3. Inventory Valuation */}
         <button
           onClick={() => handleTabChange('inventory')}
-          className={`p-4 rounded-cfecc border text-left transition-all ${
-            activeReport === 'inventory'
+          className={`p-4 rounded-cfecc border text-left transition-all ${activeReport === 'inventory'
               ? 'bg-blue-50/70 border-primary shadow-subtle ring-1 ring-primary/20'
               : 'bg-surface border-borderLine hover:bg-slate-50'
-          }`}
+            }`}
         >
           <div className="flex items-center space-x-2">
             <Package className={`w-4 h-4 ${activeReport === 'inventory' ? 'text-primary' : 'text-textSecondary'}`} />
@@ -437,11 +458,10 @@ export const ReportsPage: React.FC = () => {
         {/* 4. Sales Tender Performance */}
         <button
           onClick={() => handleTabChange('sales')}
-          className={`p-4 rounded-cfecc border text-left transition-all ${
-            activeReport === 'sales'
+          className={`p-4 rounded-cfecc border text-left transition-all ${activeReport === 'sales'
               ? 'bg-blue-50/70 border-primary shadow-subtle ring-1 ring-primary/20'
               : 'bg-surface border-borderLine hover:bg-slate-50'
-          }`}
+            }`}
         >
           <div className="flex items-center space-x-2">
             <TrendingUp className={`w-4 h-4 ${activeReport === 'sales' ? 'text-primary' : 'text-textSecondary'}`} />
@@ -453,11 +473,10 @@ export const ReportsPage: React.FC = () => {
         {/* 5. FoxPro Store Registers */}
         <button
           onClick={() => handleTabChange('foxpro')}
-          className={`p-4 rounded-cfecc border text-left transition-all ${
-            activeReport === 'foxpro'
+          className={`p-4 rounded-cfecc border text-left transition-all ${activeReport === 'foxpro'
               ? 'bg-blue-50/70 border-primary shadow-subtle ring-1 ring-primary/20'
               : 'bg-surface border-borderLine hover:bg-slate-50'
-          }`}
+            }`}
         >
           <div className="flex items-center space-x-2">
             <FileSpreadsheet className={`w-4 h-4 ${activeReport === 'foxpro' ? 'text-primary' : 'text-textSecondary'}`} />
@@ -478,61 +497,55 @@ export const ReportsPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5 border-b border-borderLine pb-2">
             <button
               onClick={() => setPurchaseSubReport('register')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                purchaseSubReport === 'register'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${purchaseSubReport === 'register'
                   ? 'bg-navy-800 text-white shadow-xs'
                   : 'bg-surface text-textSecondary border border-borderLine hover:text-navy-800 hover:bg-slate-50'
-              }`}
+                }`}
             >
               Purchase Register
             </button>
             <button
               onClick={() => setPurchaseSubReport('vendor-summary')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                purchaseSubReport === 'vendor-summary'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${purchaseSubReport === 'vendor-summary'
                   ? 'bg-navy-800 text-white shadow-xs'
                   : 'bg-surface text-textSecondary border border-borderLine hover:text-navy-800 hover:bg-slate-50'
-              }`}
+                }`}
             >
               Vendor Payables
             </button>
             <button
               onClick={() => setPurchaseSubReport('item-summary')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                purchaseSubReport === 'item-summary'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${purchaseSubReport === 'item-summary'
                   ? 'bg-navy-800 text-white shadow-xs'
                   : 'bg-surface text-textSecondary border border-borderLine hover:text-navy-800 hover:bg-slate-50'
-              }`}
+                }`}
             >
               Item Spend & Cost
             </button>
             <button
               onClick={() => setPurchaseSubReport('grn-register')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                purchaseSubReport === 'grn-register'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${purchaseSubReport === 'grn-register'
                   ? 'bg-navy-800 text-white shadow-xs'
                   : 'bg-surface text-textSecondary border border-borderLine hover:text-navy-800 hover:bg-slate-50'
-              }`}
+                }`}
             >
               GRN Inward Audit
             </button>
             <button
               onClick={() => setPurchaseSubReport('gst-itc')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                purchaseSubReport === 'gst-itc'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${purchaseSubReport === 'gst-itc'
                   ? 'bg-navy-800 text-white shadow-xs'
                   : 'bg-surface text-textSecondary border border-borderLine hover:text-navy-800 hover:bg-slate-50'
-              }`}
+                }`}
             >
               GST Input Tax Credit (ITC)
             </button>
             <button
               onClick={() => setPurchaseSubReport('gstr3b-slab')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                purchaseSubReport === 'gstr3b-slab'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${purchaseSubReport === 'gstr3b-slab'
                   ? 'bg-navy-800 text-white shadow-xs'
                   : 'bg-surface text-textSecondary border border-borderLine hover:text-navy-800 hover:bg-slate-50'
-              }`}
+                }`}
             >
               GSTR-3B Tax Summary
             </button>
@@ -562,11 +575,10 @@ export const ReportsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => { setDatePreset('MARCH26'); }}
-                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                      startDate === '2026-03-01' && endDate === '2026-03-31'
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${startDate === '2026-03-01' && endDate === '2026-03-31'
                         ? 'bg-navy-800 text-white'
                         : 'text-textSecondary hover:bg-slate-200'
-                    }`}
+                      }`}
                   >
                     March 2026
                   </button>
@@ -587,11 +599,10 @@ export const ReportsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => { setDatePreset('ALL'); }}
-                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                      !startDate && !endDate
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${!startDate && !endDate
                         ? 'bg-navy-800 text-white'
                         : 'text-textSecondary hover:bg-slate-200'
-                    }`}
+                      }`}
                   >
                     All Dates
                   </button>
@@ -1329,13 +1340,12 @@ export const ReportsPage: React.FC = () => {
                         <div className="font-bold text-navy-800 flex items-center space-x-1.5">
                           <span>{emp.first_name} {emp.last_name}</span>
                           {emp.category && (
-                            <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${
-                              emp.category === 'STAFF'
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${emp.category === 'STAFF'
                                 ? 'bg-purple-100 text-purple-800 border border-purple-200'
                                 : emp.category === 'WORKER'
-                                ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                                : 'bg-amber-100 text-amber-800 border border-amber-200'
-                            }`}>
+                                  ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
+                              }`}>
                               {emp.category === 'STAFF' ? 'M Staff' : emp.category === 'WORKER' ? 'NM Staff' : 'Corp / Club'}
                             </span>
                           )}

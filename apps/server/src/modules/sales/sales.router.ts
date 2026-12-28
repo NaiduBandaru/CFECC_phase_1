@@ -522,6 +522,7 @@ salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'S
       await executeRawSql(`
         UPDATE employees SET
           current_outstanding = GREATEST(0.00, current_outstanding - ${creditRefundPart.toFixed(2)}),
+          current_month_bills = GREATEST(0.00, COALESCE(current_month_bills, 0) - ${creditRefundPart.toFixed(2)}),
           available_credit = LEAST(credit_limit, available_credit + ${creditRefundPart.toFixed(2)}),
           updated_at = NOW()
         WHERE id = ${sale.employee_id};
@@ -653,6 +654,7 @@ salesRouter.post('/:id/cancel', authenticateToken, requireRole('SUPER_ADMIN', 'S
         await executeRawSql(`
           UPDATE employees SET
             current_outstanding = GREATEST(0.00, current_outstanding - ${refundAmount.toFixed(2)}),
+            current_month_bills = GREATEST(0.00, COALESCE(current_month_bills, 0) - ${refundAmount.toFixed(2)}),
             available_credit = LEAST(credit_limit, available_credit + ${refundAmount.toFixed(2)}),
             updated_at = NOW()
           WHERE id = ${sale.employee_id};

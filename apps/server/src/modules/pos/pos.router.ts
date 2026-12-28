@@ -472,6 +472,7 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       await executeRawSql(`
         UPDATE employees SET
           current_outstanding = ${newOutstanding.toFixed(2)},
+          current_month_bills = COALESCE(current_month_bills, 0) + ${netAfterWallet.toFixed(2)},
           available_credit = ${newAvailable.toFixed(2)},
           updated_at = NOW()
         WHERE id = ${employeeId};
