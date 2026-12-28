@@ -126,7 +126,7 @@ authRouter.post('/login', async (req: Request, res: Response, next) => {
         entityId: user.id,
         ipAddress: clientIp,
       });
-      return res.status(403).json({ success: false, message: 'Account is deactivated. Please contact society administration.' });
+      return res.status(403).json({ success: false, message: 'Account is deactivated. Please contact stores administration.' });
     }
 
     // 4. Secure Password Verification

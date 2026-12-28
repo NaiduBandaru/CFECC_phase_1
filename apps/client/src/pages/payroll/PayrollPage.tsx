@@ -687,7 +687,7 @@ export const PayrollPage: React.FC<PayrollPageProps> = ({ initialTab = 'PAYROLL'
             </div>
 
             <div className="bg-surface p-4 rounded-cfecc border border-borderLine shadow-subtle">
-              <span className="text-xs text-textSecondary font-semibold">Society Loans & Thrift</span>
+              <span className="text-xs text-textSecondary font-semibold">Store Loans & Thrift</span>
               <div className="text-xl font-bold text-navy-800 mt-1 tabular-nums">
                 {formatCurrency(entries.reduce((s, e) => s + (parseFloat((e.domestic_installment || 0) as any) + parseFloat((e.festival_advance || 0) as any) + parseFloat((e.thrift_deposit || 0) as any)), 0))}
               </div>

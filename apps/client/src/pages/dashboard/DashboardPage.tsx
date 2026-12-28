@@ -86,7 +86,7 @@ export const DashboardPage: React.FC = () => {
       <div className="pb-1">
         <h2 className="text-xl font-bold text-navy-800">Executive Overview</h2>
         <p className="text-xs text-textSecondary mt-0.5">
-          CFECC Employees Consumer Co-operative Society &bull; Real-time store sales, inventory & employee credit
+          CFECC Employees Consumers Co-op. Stores Ltd. &bull; Real-time store sales, inventory & employee credit
         </p>
       </div>
 

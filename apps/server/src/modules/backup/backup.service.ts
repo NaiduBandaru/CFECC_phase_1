@@ -33,7 +33,7 @@ const BACKUP_TABLES: Array<{ tableName: string; displayName: string; category: T
   { tableName: 'roles', displayName: 'Security Roles', category: 'MASTER' },
   { tableName: 'departments', displayName: 'Departments', category: 'MASTER' },
   { tableName: 'designations', displayName: 'Designations', category: 'MASTER' },
-  { tableName: 'employees', displayName: 'Society Members & Employees', category: 'MASTER' },
+  { tableName: 'employees', displayName: 'Store Members & Employees', category: 'MASTER' },
   { tableName: 'system_settings', displayName: 'System Settings', category: 'MASTER' },
 
   // Inventory & Catalog

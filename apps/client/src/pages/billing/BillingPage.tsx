@@ -305,7 +305,7 @@ export const BillingPage: React.FC = () => {
     const periodCode = selectedPeriod?.period_code || 'BILLING';
     const headers = [
       'Statement #',
-      'Society CS #',
+      'CS #',
       'Employee Code',
       'Category',
       'Employee Name',
@@ -843,6 +843,9 @@ export const BillingPage: React.FC = () => {
               <div className="text-center pb-3 border-b border-borderLine">
                 <h3 className="font-bold text-navy-800 text-sm tracking-wide uppercase">{STORE_INFO.name}</h3>
                 <p className="text-[11px] text-textSecondary">{STORE_INFO.regdAndLocation} &bull; Employee Credit Ledger</p>
+                <p className="text-[10px] text-textSecondary font-mono mt-0.5">
+                  GST: {STORE_INFO.gstin} &bull; SAC Code: {STORE_INFO.sacCode} &bull; Vendor Code: {STORE_INFO.vendorCode}
+                </p>
                 <span className="inline-block mt-1 font-mono text-[11px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">
                   {statementDetails.statement.period_name} ({statementDetails.statement.period_code})
                 </span>
@@ -898,7 +901,7 @@ export const BillingPage: React.FC = () => {
               {/* FoxPro 10-Head Cooperative Society Breakdown */}
               <div className="border border-borderLine rounded-lg overflow-hidden">
                 <div className="bg-slate-100 px-3 py-1.5 font-bold text-[10px] uppercase tracking-wider text-navy-800 border-b border-borderLine flex justify-between">
-                  <span>10-Head Cooperative Society Recovery Breakdown</span>
+                  <span>10-Head Cooperative Stores Recovery Breakdown</span>
                   <span>Credit Limit: {formatCurrency(statementDetails.statement.credit_limit)}</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-borderLine text-[11px]">

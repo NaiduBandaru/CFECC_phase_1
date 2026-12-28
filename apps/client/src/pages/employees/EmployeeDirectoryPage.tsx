@@ -420,7 +420,7 @@ export const EmployeeDirectoryPage: React.FC = () => {
 
     const headers = [
       'Member Code',
-      'Society CS #',
+      'CS #',
       'Corporate HR #',
       'Full Name',
       'Category',
@@ -477,7 +477,7 @@ export const EmployeeDirectoryPage: React.FC = () => {
   };
 
   const columnLabels: Record<string, string> = {
-    csNo: 'Society CS #',
+    csNo: 'CS #',
     hrNo: 'Corporate HR #',
     category: 'Category',
     shareCapital: 'Share Capital (₹)',
@@ -498,7 +498,7 @@ export const EmployeeDirectoryPage: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-navy-800">Cooperative Member Directory & Store Balances</h2>
           <p className="text-xs text-textSecondary mt-0.5">
-            CFECC consumer co-operative society members, share capital, monthly thrift, current store bills, and credit limits
+            CFECC consumer co-op. stores members, share capital, monthly thrift, current store bills, and credit limits
           </p>
         </div>
 
@@ -884,7 +884,7 @@ export const EmployeeDirectoryPage: React.FC = () => {
                     className="py-2.5 px-3 text-center cursor-pointer hover:text-navy-800 whitespace-nowrap"
                   >
                     <div className="flex items-center justify-center space-x-1 whitespace-nowrap">
-                      <span>Society CS #</span>
+                      <span>CS #</span>
                       <ArrowUpDown className="w-3 h-3 flex-shrink-0" />
                     </div>
                   </th>
@@ -1512,7 +1512,7 @@ export const EmployeeDirectoryPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-textSecondary uppercase mb-1">Society CS # (CS No) *</label>
+                <label className="block text-[11px] font-semibold text-textSecondary uppercase mb-1">CS # (CS No) *</label>
                 <input
                   type="text"
                   required

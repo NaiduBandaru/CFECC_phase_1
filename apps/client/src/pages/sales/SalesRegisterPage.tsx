@@ -204,15 +204,22 @@ export const SalesRegisterPage: React.FC = () => {
       return;
     }
 
-    const itemsHtml = (items || []).map((it: any) => {
+    const itemsHtml = (items || []).map((it: any, idx: number) => {
+      const code = it.item_code || it.itemCode || '';
       const name = it.item_name || it.name || 'Item';
       const qty = parseFloat(it.quantity || 1);
+      const qtyDisplay = Number.isInteger(qty) ? String(qty) : qty.toFixed(3);
       const rate = parseFloat(it.unit_price || it.unitPrice || 0);
+      const gstRate = parseFloat(it.tax_rate ?? it.taxRate ?? 0);
+      const halfGst = (gstRate / 2).toFixed(1);
       const amt = (qty * rate).toFixed(2);
       return `
         <tr>
-          <td style="padding: 2px 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${name}</td>
-          <td style="padding: 2px 0; text-align: center;">${qty}</td>
+          <td style="padding: 2px 0; vertical-align: top;">${idx + 1}</td>
+          <td style="padding: 2px 0; vertical-align: top;">${code}</td>
+          <td style="padding: 2px 0; max-width: 95px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${name}</td>
+          <td style="padding: 2px 0; text-align: right;">${qtyDisplay}</td>
+          <td style="padding: 2px 0; text-align: right;">${halfGst}%/${halfGst}%</td>
           <td style="padding: 2px 0; text-align: right;">${rate.toFixed(2)}</td>
           <td style="padding: 2px 0; text-align: right; font-weight: bold;">${amt}</td>
         </tr>
@@ -221,8 +228,11 @@ export const SalesRegisterPage: React.FC = () => {
 
     const subtotalVal = parseFloat(sale.subtotal || sale.total_amount || 0).toFixed(2);
     const taxVal = parseFloat(sale.tax_amount || sale.totalTax || 0).toFixed(2);
+    const basicPriceVal = Math.max(0, parseFloat(sale.total_amount || 0) - parseFloat(taxVal)).toFixed(2);
     const discountVal = parseFloat(sale.discount_amount || 0);
     const totalVal = parseFloat(sale.total_amount || 0).toFixed(2);
+    const isCredit = sale.payment_mode === 'EMPLOYEE_CREDIT';
+    const nowTime = new Date(sale.created_at || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
 
     const customerName = sale.first_name ? `${sale.first_name} ${sale.last_name}` : sale.customer_name || 'Walk-in Customer';
 
@@ -237,13 +247,13 @@ export const SalesRegisterPage: React.FC = () => {
             * { box-sizing: border-box; }
             body {
               margin: 0;
-              padding: 5mm 4mm;
+              padding: 4mm 3mm;
               font-family: 'Courier New', Courier, monospace;
-              font-size: 11px;
+              font-size: 10px;
               line-height: 1.3;
               color: #000;
               background: #fff;
-              width: 72mm;
+              width: 74mm;
             }
             .text-center { text-align: center; }
             .text-right { text-align: right; }
@@ -254,49 +264,60 @@ export const SalesRegisterPage: React.FC = () => {
             .my-1 { margin: 4px 0; }
             .py-1 { padding: 4px 0; }
             .flex-row { display: flex; justify-content: space-between; }
-            table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 10px; }
-            th { border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 3px 0; text-align: left; }
+            table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 9px; }
+            th { border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 2px 0; text-align: left; }
           </style>
         </head>
         <body>
           <div class="text-center">
-            <div class="font-bold" style="font-size: 13px;">${STORE_INFO.name}</div>
-            <div style="font-size: 10px;">${STORE_INFO.regdAndLocation}</div>
-            <div style="font-size: 10px; font-weight: bold;">GSTIN: ${STORE_INFO.gstin}</div>
+            <div class="font-bold" style="font-size: 12px;">${STORE_INFO.name}</div>
+            <div style="font-size: 9.5px;">${STORE_INFO.regdAndLocation}</div>
+            <div style="font-size: 11px; font-weight: bold; margin-top: 2px; letter-spacing: 0.5px;">${isCredit ? 'CREDIT BILL' : 'CASH / RETAIL BILL'}</div>
             <div class="dashed-bottom my-1"></div>
           </div>
-          <div style="font-size: 10px; margin: 4px 0;">
-            <div><strong>Bill No :</strong> ${sale.invoice_number}</div>
-            <div><strong>Date    :</strong> ${formatISTDateTime(sale.created_at || new Date())}</div>
-            <div><strong>Customer:</strong> ${customerName}</div>
-            <div><strong>Tender  :</strong> ${sale.payment_mode === 'EMPLOYEE_CREDIT' ? 'Monthly Credit' : sale.payment_mode}</div>
-            <div><strong>Cashier :</strong> ${sale.billed_by_name || 'Store Cashier'}</div>
+          <div style="font-size: 9.5px; margin: 4px 0;">
+            ${(sale.employee_code || sale.cs_no) ? `<div class="flex-row"><span><strong>EMP No.:</strong> ${sale.employee_code || '—'}</span><span><strong>CS No.:</strong> ${sale.cs_no || '—'}</span></div>` : ''}
+            <div class="flex-row"><span><strong>BILL No.:</strong> ${sale.invoice_number}</span><span><strong>DATE:</strong> ${formatISTDateTime(sale.created_at || new Date())}</span></div>
+            <div><strong>NAME   :</strong> ${customerName}</div>
+            ${sale.credit_limit !== undefined && sale.credit_limit !== null ? `<div class="flex-row"><span><strong>ELIGI :</strong> ₹${parseFloat(sale.credit_limit).toFixed(2)}</span><span><strong>TOT BILLS AMT:</strong> ₹${parseFloat(sale.current_outstanding || 0).toFixed(2)}</span></div>` : ''}
+            <div class="flex-row"><span><strong>TENDER :</strong> ${isCredit ? 'Monthly Credit' : sale.payment_mode}</span><span><strong>CASHIER:</strong> ${sale.billed_by_name || 'Store Cashier'}</span></div>
           </div>
           <table>
             <thead>
               <tr>
-                <th style="width: 48%;">Item</th>
-                <th style="width: 14%; text-align: center;">Qty</th>
-                <th style="width: 18%; text-align: right;">Rate</th>
-                <th style="width: 20%; text-align: right;">Amt</th>
+                <th style="width: 6%;">SNo</th>
+                <th style="width: 12%;">ITEM</th>
+                <th style="width: 32%;">DESCRIPTION</th>
+                <th style="width: 10%; text-align: right;">QTY</th>
+                <th style="width: 16%; text-align: right;">C/SGST</th>
+                <th style="width: 12%; text-align: right;">RATE</th>
+                <th style="width: 12%; text-align: right;">AMT</th>
               </tr>
             </thead>
             <tbody>
               ${itemsHtml}
             </tbody>
           </table>
-          <div class="dashed-top dashed-bottom py-1 my-1" style="font-size: 10.5px;">
-            <div class="flex-row"><span>Subtotal:</span><span>₹${subtotalVal}</span></div>
-            ${parseFloat(taxVal) > 0 ? `<div class="flex-row"><span>Taxes (GST):</span><span>₹${taxVal}</span></div>` : ''}
+          <div class="dashed-top dashed-bottom py-1 my-1" style="font-size: 9.5px;">
+            <div class="flex-row"><span>TOTAL (CGST+SGST + BASIC):</span><span>₹${taxVal} + ₹${basicPriceVal}</span></div>
+            <div class="flex-row"><span>Subtotal (Pre-Tax):</span><span>₹${subtotalVal}</span></div>
             ${discountVal > 0 ? `<div class="flex-row font-bold"><span>Meal Coupon/Disc:</span><span>-₹${discountVal.toFixed(2)}</span></div>` : ''}
-            <div class="flex-row font-bold" style="font-size: 12px; margin-top: 3px;">
+            <div class="flex-row font-bold" style="font-size: 11.5px; margin-top: 3px;">
               <span>NET TOTAL:</span>
               <span>₹${totalVal}</span>
             </div>
           </div>
-          <div class="text-center" style="margin-top: 6px; font-size: 9px;">
-            <div>*** THANK YOU - VISIT AGAIN ***</div>
-            <div>CFECC Consumer Co-operative Society</div>
+          <div style="font-size: 8.5px; margin-top: 4px;">
+            <div>* Goods once sold will not be taken back..</div>
+            <div class="flex-row" style="margin-top: 14px; padding-bottom: 4px;">
+              <span>Signature of MEMBER</span>
+              <span>${nowTime}</span>
+              <span>Signature of Salesman</span>
+            </div>
+          </div>
+          <div class="dashed-top text-center" style="padding-top: 3px; font-size: 8.5px;">
+            <div class="flex-row"><span>PAN NO: ${STORE_INFO.pan}</span><span>GST No: ${STORE_INFO.gstin}</span></div>
+            <div style="margin-top: 3px;">*** THANK YOU - VISIT AGAIN ***</div>
           </div>
         </body>
       </html>
@@ -516,7 +537,7 @@ export const SalesRegisterPage: React.FC = () => {
             <div>Member Signature</div>
           </div>
           <div class="text-center" style="margin-top: 8px; font-size: 9px;">
-            <div>CFECC Consumer Co-operative Society</div>
+            <div>CFECC Consumers Co-op. Stores Ltd.</div>
           </div>
         </body>
       </html>
@@ -1015,9 +1036,9 @@ export const SalesRegisterPage: React.FC = () => {
                   <span className="font-bold text-navy-800 text-sm block">
                     {selectedSale.first_name ? `${selectedSale.first_name} ${selectedSale.last_name}` : selectedSale.customer_name || 'Walk-in Customer'}
                   </span>
-                  {selectedSale.employee_code && (
+                  {(selectedSale.employee_code || selectedSale.cs_no) && (
                     <div className="text-[11px] text-textSecondary font-mono mt-0.5">
-                      Emp ID: {selectedSale.employee_code} &bull; {selectedSale.department_name} ({selectedSale.designation_title || 'Staff'})
+                      Emp No: {selectedSale.employee_code || '—'} &bull; CS No: {selectedSale.cs_no || '—'} &bull; {selectedSale.department_name} ({selectedSale.designation_title || 'Staff'})
                     </div>
                   )}
                   {selectedSale.employee_mobile && (
@@ -1084,7 +1105,7 @@ export const SalesRegisterPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-2 px-3 text-center font-mono">
-                        {parseFloat(itm.quantity)} {itm.unit_code}
+                        {Number.isInteger(parseFloat(itm.quantity)) ? parseFloat(itm.quantity) : parseFloat(itm.quantity).toFixed(3)} {itm.unit_code}
                       </td>
                       <td className="py-2 px-3 text-right font-mono">
                         {formatCurrency(itm.unit_price)}
@@ -1381,8 +1402,8 @@ export const SalesRegisterPage: React.FC = () => {
                         const sel = selectedReturnItems[itm.item_id] || { selected: false, returnQty: 0 };
                         const origQty = parseFloat(itm.quantity);
                         const unitPrice = parseFloat(itm.unit_price);
-                        const lineTax = (parseFloat(itm.tax_amount || '0') / origQty) * sel.returnQty;
-                        const lineRefund = sel.selected ? sel.returnQty * unitPrice + lineTax : 0;
+                        const origTotal = parseFloat(itm.total_price || (origQty * unitPrice).toString());
+                        const lineRefund = sel.selected ? Math.round(((origTotal / origQty) * sel.returnQty) * 100) / 100 : 0;
 
                         return (
                           <tr
@@ -1413,7 +1434,7 @@ export const SalesRegisterPage: React.FC = () => {
                               </div>
                             </td>
                             <td className="py-2 px-2 text-center font-mono">
-                              {origQty} {itm.unit_code}
+                              {Number.isInteger(origQty) ? origQty : origQty.toFixed(3)} {itm.unit_code}
                             </td>
                             <td className="py-2 px-2 text-center">
                               <input
@@ -1457,8 +1478,8 @@ export const SalesRegisterPage: React.FC = () => {
                 if (!sel || !sel.selected || sel.returnQty <= 0) return acc;
                 const unitPrice = parseFloat(itm.unit_price || '0');
                 const origQty = parseFloat(itm.quantity || '1');
-                const lineTax = (parseFloat(itm.tax_amount || '0') / origQty) * sel.returnQty;
-                return acc + (sel.returnQty * unitPrice + lineTax);
+                const origTotal = parseFloat(itm.total_price || (origQty * unitPrice).toString());
+                return acc + Math.round(((origTotal / origQty) * sel.returnQty) * 100) / 100;
               }, 0);
 
               return (

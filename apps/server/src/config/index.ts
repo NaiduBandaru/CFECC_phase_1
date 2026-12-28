@@ -30,7 +30,10 @@ export const config = {
     regdNo: 'REGD.NO.B.1906',
     location: 'VISAKHAPATNAM-530011',
     regdAndLocation: 'REGD.NO.B.1906, VISAKHAPATNAM-530011',
-    gstin: '37AAAAA0000A1Z5',
+    gstin: '37AAAJC0553E1ZQ',
+    pan: 'AAAJC0553E',
+    sacCode: '996333',
+    vendorCode: '302735',
   },
   whatsapp: {
     apiUrl: process.env.WHATSAPP_API_URL || 'https://graph.facebook.com',

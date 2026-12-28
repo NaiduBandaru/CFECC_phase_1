@@ -126,7 +126,7 @@ export const LoginPage: React.FC = () => {
               {STORE_INFO.name}
             </h1>
             <p className="text-xs text-slate-500 font-medium mt-1">
-              Consumer Co-operative Society Internal Portal
+              Consumer Co-op. Stores Internal Portal
             </p>
           </div>
         </div>
@@ -252,7 +252,7 @@ export const LoginPage: React.FC = () => {
         {/* Footer Notice */}
         <div className="pt-3 border-t border-slate-200/80 text-center space-y-1">
           <p className="text-[11px] font-semibold text-slate-600">
-            Coromandel Fertilisers Employees Co-operative Consumers Society Ltd.
+            Coromandel Fertilisers Employees Consumers Co-op. Stores Ltd.
           </p>
           <p className="text-[10px] text-slate-400">
             Authorized personnel only. All access and activity is logged and audited.

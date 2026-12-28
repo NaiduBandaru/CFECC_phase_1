@@ -741,10 +741,10 @@ export const EmployeeProfilePage: React.FC = () => {
                 <div>
                   <h3 className="text-xs font-bold text-navy-800 uppercase tracking-wider flex items-center space-x-2">
                     <Landmark className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Cooperative Society Accounts & FoxPro Balances (EMPMAST.DBF)</span>
+                    <span>Cooperative Stores Accounts & FoxPro Balances (EMPMAST.DBF)</span>
                   </h3>
                   <p className="text-[11px] text-textSecondary mt-0.5">
-                    Member thrift, society capital, loans, advances and recovery heads synchronized from CFECC Stores database.
+                    Member thrift, share capital, loans, advances and recovery heads synchronized from CFECC Stores database.
                   </p>
                 </div>
                 <div className="flex items-center space-x-2">
@@ -763,7 +763,7 @@ export const EmployeeProfilePage: React.FC = () => {
                   <span className="text-sm font-bold text-navy-800 tabular-nums font-mono">
                     {formatCurrency(emp.share_capital || 0)}
                   </span>
-                  <span className="text-[10px] text-textSecondary block mt-0.5">Society shareholding</span>
+                  <span className="text-[10px] text-textSecondary block mt-0.5">Member shareholding</span>
                 </div>
 
                 <div className="p-3 bg-white rounded-lg border border-borderLine shadow-2xs">
@@ -866,7 +866,7 @@ export const EmployeeProfilePage: React.FC = () => {
                   <span className="font-bold text-navy-800 font-mono">{emp.employee_code}</span>
                 </div>
                 <div>
-                  <span className="text-textSecondary font-medium block">Society Share No (CS #)</span>
+                  <span className="text-textSecondary font-medium block">CS Share No (CS #)</span>
                   <span className="font-bold text-navy-800 font-mono">CS #{emp.cs_no || '0'}</span>
                 </div>
                 <div>
@@ -1409,7 +1409,7 @@ export const EmployeeProfilePage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block font-semibold text-textSecondary uppercase mb-1">Society Share No (CS #)</label>
+              <label className="block font-semibold text-textSecondary uppercase mb-1">CS Share No (CS #)</label>
               <input
                 type="text"
                 value={personalForm.csNo}

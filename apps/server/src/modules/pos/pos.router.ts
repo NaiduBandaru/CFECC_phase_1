@@ -168,26 +168,30 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       return res.status(400).json({ success: false, message: 'Cart cannot be empty.' });
     }
 
-    // 1. Calculate totals
-    let subtotal = 0;
+    // 1. Calculate totals (FoxPro GST-inclusive pricing: unitPrice already includes GST)
+    let grossTotal = 0;
     let totalDiscount = 0;
     let totalTax = 0;
 
     for (const itm of items) {
-      const lineSubtotal = itm.quantity * itm.unitPrice;
+      const lineGross = Math.round(itm.quantity * itm.unitPrice * 100) / 100;
       const discount = itm.discountAmount || 0;
-      const taxable = lineSubtotal - discount;
-      const tax = taxable * ((itm.taxRate || 0) / 100);
+      const netLine = Math.max(0, lineGross - discount);
+      const halfRate = (itm.taxRate || 0) / 2;
+      const cgst = Math.round(netLine * (halfRate / 100) * 100) / 100;
+      const sgst = Math.round(netLine * (halfRate / 100) * 100) / 100;
+      const tax = Math.round((cgst + sgst) * 100) / 100;
 
-      subtotal += lineSubtotal;
+      grossTotal += lineGross;
       totalDiscount += discount;
       totalTax += tax;
     }
 
-    const couponDeduction = Math.min(Math.max(0, parseFloat(couponAmount) || 0), subtotal + totalTax);
+    const couponDeduction = Math.min(Math.max(0, parseFloat(couponAmount) || 0), grossTotal);
     totalDiscount += couponDeduction;
 
-    const totalAmount = Math.round((subtotal - totalDiscount + totalTax) * 100) / 100;
+    const totalAmount = Math.max(0, Math.round((grossTotal - totalDiscount) * 100) / 100);
+    const subtotal = Math.max(0, Math.round((totalAmount - totalTax) * 100) / 100);
 
     // 2. If Employee Credit, verify limits
     let employeeData: any = null;
@@ -197,7 +201,7 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       }
 
       const empRes = await executeRawSql(`
-        SELECT id, employee_code, first_name, last_name, credit_enabled, credit_limit, current_outstanding, available_credit
+        SELECT id, employee_code, cs_no, first_name, last_name, credit_enabled, credit_limit, current_outstanding, available_credit
         FROM employees
         WHERE id = ${employeeId}
       `);
@@ -306,11 +310,12 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       if (b1Qty > 0 && reqQty <= b1Qty) {
         // Entire order fulfilled from Active Batch 1
         newB1Qty = b1Qty - reqQty;
-        const lineSub = reqQty * b1Rate;
+        const lineSub = Math.round(reqQty * b1Rate * 100) / 100;
         const lineDiscount = itm.discountAmount || 0;
-        const taxable = lineSub - lineDiscount;
-        const taxAmt = taxable * (taxRate / 100);
-        const lineTotal = taxable + taxAmt;
+        const lineTotal = Math.max(0, Math.round((lineSub - lineDiscount) * 100) / 100);
+        const cgstAmt = Math.round(lineTotal * (taxRate / 200) * 100) / 100;
+        const sgstAmt = Math.round(lineTotal * (taxRate / 200) * 100) / 100;
+        const taxAmt = Math.round((cgstAmt + sgstAmt) * 100) / 100;
 
         await executeRawSql(`
           INSERT INTO sale_items (
@@ -327,9 +332,8 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         newB2Qty = Math.max(0, b2Qty - remQty);
 
         // 1. Batch 1 portion
-        const line1Sub = b1Qty * b1Rate;
-        const tax1Amt = line1Sub * (taxRate / 100);
-        const line1Total = line1Sub + tax1Amt;
+        const line1Total = Math.round(b1Qty * b1Rate * 100) / 100;
+        const tax1Amt = Math.round((Math.round(line1Total * (taxRate / 200) * 100) / 100) * 2 * 100) / 100;
 
         await executeRawSql(`
           INSERT INTO sale_items (
@@ -341,9 +345,8 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         `);
 
         // 2. Batch 2 portion
-        const line2Sub = remQty * b2Rate;
-        const tax2Amt = line2Sub * (taxRate / 100);
-        const line2Total = line2Sub + tax2Amt;
+        const line2Total = Math.round(remQty * b2Rate * 100) / 100;
+        const tax2Amt = Math.round((Math.round(line2Total * (taxRate / 200) * 100) / 100) * 2 * 100) / 100;
 
         await executeRawSql(`
           INSERT INTO sale_items (
@@ -357,11 +360,12 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         // Batch 1 is 0: consume from Batch 2 or standard
         const activeRate = b2Qty > 0 && b2Rate > 0 ? b2Rate : parseFloat(itm.unitPrice);
         newB2Qty = Math.max(0, b2Qty - reqQty);
-        const lineSub = reqQty * activeRate;
+        const lineSub = Math.round(reqQty * activeRate * 100) / 100;
         const lineDiscount = itm.discountAmount || 0;
-        const taxable = lineSub - lineDiscount;
-        const taxAmt = taxable * (taxRate / 100);
-        const lineTotal = taxable + taxAmt;
+        const lineTotal = Math.max(0, Math.round((lineSub - lineDiscount) * 100) / 100);
+        const cgstAmt = Math.round(lineTotal * (taxRate / 200) * 100) / 100;
+        const sgstAmt = Math.round(lineTotal * (taxRate / 200) * 100) / 100;
+        const taxAmt = Math.round((cgstAmt + sgstAmt) * 100) / 100;
 
         await executeRawSql(`
           INSERT INTO sale_items (
@@ -478,6 +482,12 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         couponAmount: couponDeduction,
         taxAmount: totalTax,
         paymentMode,
+        employeeCode: employeeData ? employeeData.employee_code : null,
+        csNo: employeeData ? employeeData.cs_no : null,
+        creditLimit: employeeData ? parseFloat(employeeData.credit_limit || '0') : null,
+        totalBillsAmt: employeeData
+          ? parseFloat(employeeData.current_outstanding || '0') + (paymentMode === 'EMPLOYEE_CREDIT' ? totalAmount : 0)
+          : null,
         employeeName: employeeData ? `${employeeData.first_name} ${employeeData.last_name}` : customerName,
         createdAt: new Date().toISOString(),
       },

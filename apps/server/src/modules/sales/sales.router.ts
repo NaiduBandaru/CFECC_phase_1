@@ -90,7 +90,7 @@ salesRouter.get('/', authenticateToken, async (req: Request, res: Response, next
 
       SELECT 
         s.*,
-        e.employee_code, e.first_name, e.last_name, e.mobile as employee_mobile,
+        e.employee_code, e.cs_no, e.first_name, e.last_name, e.mobile as employee_mobile,
         d.name as department_name,
         usr.full_name as billed_by_name,
         (SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id) as item_count
@@ -203,7 +203,7 @@ salesRouter.get('/:id', authenticateToken, async (req: Request, res: Response, n
     const saleResult = await executeRawSql(`
       SELECT 
         s.*,
-        e.employee_code, e.first_name, e.last_name, e.mobile as employee_mobile,
+        e.employee_code, e.cs_no, e.first_name, e.last_name, e.mobile as employee_mobile,
         e.current_outstanding, e.available_credit, e.credit_limit,
         d.name as department_name, des.title as designation_title,
         usr.full_name as billed_by_name
@@ -376,8 +376,9 @@ salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'S
         if (availableQty > 0) {
           const unitPrice = parseFloat(itm.unit_price);
           const taxRate = parseFloat(itm.tax_rate || '0');
-          const lineTax = (parseFloat(itm.tax_amount) / origQty) * availableQty;
-          const lineRefund = availableQty * unitPrice + lineTax;
+          const lineTax = Math.round(((parseFloat(itm.tax_amount) / origQty) * availableQty) * 100) / 100;
+          const origTotal = parseFloat(itm.total_price || (origQty * unitPrice).toString());
+          const lineRefund = Math.round(((origTotal / origQty) * availableQty) * 100) / 100;
           returnLines.push({
             itemId: itm.item_id,
             quantity: availableQty,
@@ -413,8 +414,9 @@ salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'S
 
         const unitPrice = parseFloat(matchingSaleItem.unit_price);
         const taxRate = parseFloat(matchingSaleItem.tax_rate || '0');
-        const lineTax = (parseFloat(matchingSaleItem.tax_amount) / origQty) * reqQty;
-        const lineRefund = reqQty * unitPrice + lineTax;
+        const lineTax = Math.round(((parseFloat(matchingSaleItem.tax_amount) / origQty) * reqQty) * 100) / 100;
+        const origTotal = parseFloat(matchingSaleItem.total_price || (origQty * unitPrice).toString());
+        const lineRefund = Math.round(((origTotal / origQty) * reqQty) * 100) / 100;
         returnLines.push({
           itemId: reqItm.itemId,
           quantity: reqQty,
