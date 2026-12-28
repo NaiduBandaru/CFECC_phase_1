@@ -215,18 +215,17 @@ export const SalesRegisterPage: React.FC = () => {
       const amt = (qty * rate).toFixed(2);
       return `
         <tr>
-          <td style="padding: 2px 0; vertical-align: top;">${idx + 1}</td>
-          <td style="padding: 2px 0; vertical-align: top;">${code}</td>
-          <td style="padding: 2px 0; max-width: 95px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${name}</td>
-          <td style="padding: 2px 0; text-align: right;">${qtyDisplay}</td>
-          <td style="padding: 2px 0; text-align: right;">${halfGst}%/${halfGst}%</td>
-          <td style="padding: 2px 0; text-align: right;">${rate.toFixed(2)}</td>
-          <td style="padding: 2px 0; text-align: right; font-weight: bold;">${amt}</td>
+          <td style="padding: 2px 3px 2px 0; vertical-align: top; white-space: nowrap;">${idx + 1}</td>
+          <td style="padding: 2px 4px 2px 0; vertical-align: top; white-space: nowrap;">${code}</td>
+          <td style="padding: 2px 4px 2px 0; max-width: 85px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${name}</td>
+          <td style="padding: 2px 6px 2px 2px; text-align: right; white-space: nowrap;">${qtyDisplay}</td>
+          <td style="padding: 2px 4px 2px 2px; text-align: right; white-space: nowrap;">${halfGst}%/${halfGst}%</td>
+          <td style="padding: 2px 4px 2px 2px; text-align: right; white-space: nowrap;">${rate.toFixed(2)}</td>
+          <td style="padding: 2px 0 2px 2px; text-align: right; font-weight: bold; white-space: nowrap;">${amt}</td>
         </tr>
       `;
     }).join('');
 
-    const subtotalVal = parseFloat(sale.subtotal || sale.total_amount || 0).toFixed(2);
     const taxVal = parseFloat(sale.tax_amount || sale.totalTax || 0).toFixed(2);
     const basicPriceVal = Math.max(0, parseFloat(sale.total_amount || 0) - parseFloat(taxVal)).toFixed(2);
     const discountVal = parseFloat(sale.discount_amount || 0);
@@ -263,9 +262,9 @@ export const SalesRegisterPage: React.FC = () => {
             .dashed-bottom { border-bottom: 1px dashed #000; }
             .my-1 { margin: 4px 0; }
             .py-1 { padding: 4px 0; }
-            .flex-row { display: flex; justify-content: space-between; }
-            table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 9px; }
-            th { border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 2px 0; text-align: left; }
+            .flex-row { display: flex; justify-content: space-between; gap: 6px; }
+            table { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 8.5px; }
+            th { border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 3px 2px; text-align: left; white-space: nowrap; }
           </style>
         </head>
         <body>
@@ -277,21 +276,20 @@ export const SalesRegisterPage: React.FC = () => {
           </div>
           <div style="font-size: 9.5px; margin: 4px 0;">
             ${(sale.employee_code || sale.cs_no) ? `<div class="flex-row"><span><strong>EMP No.:</strong> ${sale.employee_code || '—'}</span><span><strong>CS No.:</strong> ${sale.cs_no || '—'}</span></div>` : ''}
-            <div class="flex-row"><span><strong>BILL No.:</strong> ${sale.invoice_number}</span><span><strong>DATE:</strong> ${formatISTDateTime(sale.created_at || new Date())}</span></div>
-            <div><strong>NAME   :</strong> ${customerName}</div>
-            ${sale.credit_limit !== undefined && sale.credit_limit !== null ? `<div class="flex-row"><span><strong>ELIGI :</strong> ₹${parseFloat(sale.credit_limit).toFixed(2)}</span><span><strong>TOT BILLS AMT:</strong> ₹${parseFloat(sale.current_outstanding || 0).toFixed(2)}</span></div>` : ''}
-            <div class="flex-row"><span><strong>TENDER :</strong> ${isCredit ? 'Monthly Credit' : sale.payment_mode}</span><span><strong>CASHIER:</strong> ${sale.billed_by_name || 'Store Cashier'}</span></div>
+            <div><strong>BILL No.:</strong> ${sale.invoice_number}</div>
+            <div><strong>DATE    :</strong> ${formatISTDateTime(sale.created_at || new Date())}</div>
+            <div><strong>NAME    :</strong> ${customerName}</div>
           </div>
           <table>
             <thead>
               <tr>
-                <th style="width: 6%;">SNo</th>
-                <th style="width: 12%;">ITEM</th>
-                <th style="width: 32%;">DESCRIPTION</th>
-                <th style="width: 10%; text-align: right;">QTY</th>
-                <th style="width: 16%; text-align: right;">C/SGST</th>
-                <th style="width: 12%; text-align: right;">RATE</th>
-                <th style="width: 12%; text-align: right;">AMT</th>
+                <th style="padding-left: 0; padding-right: 3px;">SNo</th>
+                <th style="padding-left: 0; padding-right: 4px;">ITEM</th>
+                <th style="padding-left: 0; padding-right: 4px;">DESCRIPTION</th>
+                <th style="padding-right: 6px; text-align: right;">QTY</th>
+                <th style="padding-right: 4px; text-align: right;">C/SGST</th>
+                <th style="padding-right: 4px; text-align: right;">RATE</th>
+                <th style="padding-right: 0; text-align: right;">AMT</th>
               </tr>
             </thead>
             <tbody>
@@ -300,7 +298,6 @@ export const SalesRegisterPage: React.FC = () => {
           </table>
           <div class="dashed-top dashed-bottom py-1 my-1" style="font-size: 9.5px;">
             <div class="flex-row"><span>TOTAL (CGST+SGST + BASIC):</span><span>₹${taxVal} + ₹${basicPriceVal}</span></div>
-            <div class="flex-row"><span>Subtotal (Pre-Tax):</span><span>₹${subtotalVal}</span></div>
             ${discountVal > 0 ? `<div class="flex-row font-bold"><span>Meal Coupon/Disc:</span><span>-₹${discountVal.toFixed(2)}</span></div>` : ''}
             <div class="flex-row font-bold" style="font-size: 11.5px; margin-top: 3px;">
               <span>NET TOTAL:</span>
