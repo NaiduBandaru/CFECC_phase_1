@@ -106,6 +106,59 @@ export const EmployeeProfilePage: React.FC = () => {
   const [isUpdatingCredit, setIsUpdatingCredit] = useState<boolean>(false);
   const [creditUpdateSuccess, setCreditUpdateSuccess] = useState<string | null>(null);
 
+  // Coupon Wallet state
+  const [walletTransactions, setWalletTransactions] = useState<any[]>([]);
+  const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
+  const [walletRedeemAmount, setWalletRedeemAmount] = useState('');
+  const [walletCouponCode, setWalletCouponCode] = useState('');
+  const [walletRemarks, setWalletRemarks] = useState('');
+  const [redeemingWallet, setRedeemingWallet] = useState(false);
+
+  const fetchWalletHistory = async (empId: string) => {
+    try {
+      const res = await api.get(`/employees/${empId}/coupon-wallet`);
+      if (res.data.success) {
+        setWalletTransactions(res.data.transactions || []);
+      }
+    } catch {
+      // Non-critical
+    }
+  };
+
+  useEffect(() => {
+    if (id) fetchWalletHistory(id);
+  }, [id]);
+
+  const handleRedeemCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id) return;
+    const amt = parseFloat(walletRedeemAmount);
+    if (Number.isNaN(amt) || amt <= 0) {
+      alert('Please enter a valid coupon amount greater than 0.');
+      return;
+    }
+    try {
+      setRedeemingWallet(true);
+      const res = await api.post(`/employees/${id}/coupon-wallet/redeem`, {
+        amount: amt,
+        couponCode: walletCouponCode.trim(),
+        remarks: walletRemarks.trim(),
+      });
+      if (res.data.success) {
+        setIsWalletModalOpen(false);
+        setWalletRedeemAmount('');
+        setWalletCouponCode('');
+        setWalletRemarks('');
+        await fetchEmployeeProfile(id);
+        await fetchWalletHistory(id);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to redeem coupon');
+    } finally {
+      setRedeemingWallet(false);
+    }
+  };
+
   // WhatsApp Balance Statement
   const [waSending, setWaSending] = useState(false);
   const [waNotice, setWaNotice] = useState<string | null>(null);
@@ -1057,6 +1110,68 @@ export const EmployeeProfilePage: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Coupon Wallet & Redemption Card */}
+            <div className="bg-surface rounded-xl border border-borderLine shadow-card overflow-hidden">
+              <div className="p-4 border-b border-borderLine bg-emerald-50/60 flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <Coins className="w-4 h-4 text-emerald-700" />
+                  <h4 className="font-bold text-navy-800 text-xs uppercase tracking-wider">Employee Coupon Wallet</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsWalletModalOpen(true)}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition-all"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Redeem / Load Coupon</span>
+                </button>
+              </div>
+              <div className="p-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between p-3 bg-emerald-50/40 border border-emerald-200 rounded-lg">
+                  <div>
+                    <span className="text-[11px] font-semibold text-emerald-900 block">Available Coupon Wallet Balance</span>
+                    <span className="text-[10px] text-emerald-700">
+                      Consumed first at POS checkout before touching Employee Credit; unused balance stays in wallet.
+                    </span>
+                  </div>
+                  <span className="text-xl font-black font-mono text-emerald-700 tabular-nums">
+                    ₹{(data.storeCredit.couponWalletBalance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+
+                {walletTransactions.length > 0 && (
+                  <div className="border border-borderLine rounded-lg overflow-hidden">
+                    <div className="px-3 py-1.5 bg-slate-50 border-b border-borderLine text-[10px] font-bold uppercase text-textSecondary">
+                      Recent Coupon Wallet Activity
+                    </div>
+                    <div className="divide-y divide-borderLine max-h-44 overflow-y-auto">
+                      {walletTransactions.map((tx: any) => (
+                        <div key={tx.id} className="px-3 py-2 flex items-center justify-between text-[11px]">
+                          <div>
+                            <span className="font-bold text-navy-800">{tx.transaction_type.replace('_', ' ')}</span>
+                            {tx.coupon_code && (
+                              <span className="ml-1.5 px-1.5 py-0.2 bg-slate-100 rounded font-mono text-[10px] text-slate-700">
+                                {tx.coupon_code}
+                              </span>
+                            )}
+                            <div className="text-[10px] text-textSecondary">
+                              {tx.remarks || '—'} &bull; {formatISTDateTime(tx.created_at)}
+                            </div>
+                          </div>
+                          <div className="text-right font-mono">
+                            <div className={`font-bold ${parseFloat(tx.amount) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                              {parseFloat(tx.amount) >= 0 ? '+' : ''}₹{parseFloat(tx.amount).toFixed(2)}
+                            </div>
+                            <div className="text-[10px] text-textSecondary">Bal: ₹{parseFloat(tx.balance_after).toFixed(2)}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1919,6 +2034,59 @@ export const EmployeeProfilePage: React.FC = () => {
             <button type="button" onClick={() => setIsRecoveryModalOpen(false)} className="px-4 py-2 rounded-lg border border-borderLine font-semibold text-textSecondary">Cancel</button>
             <button type="submit" disabled={savingRecovery} className="px-4 py-2 rounded-lg bg-primary text-white font-bold">
               {savingRecovery ? 'Saving...' : 'Save Recovery Balances'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Redeem / Load Coupon Wallet Modal */}
+      <Modal
+        isOpen={isWalletModalOpen}
+        onClose={() => setIsWalletModalOpen(false)}
+        title="Redeem / Load Coupon to Wallet"
+        subtitle="Add coupon value to this employee's persistent Coupon Wallet"
+        maxWidth="sm"
+      >
+        <form onSubmit={handleRedeemCoupon} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-bold text-navy-800 uppercase text-[11px] mb-1">Coupon Amount (₹) *</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              value={walletRedeemAmount}
+              onChange={(e) => setWalletRedeemAmount(e.target.value)}
+              placeholder="e.g. 500.00"
+              className="w-full px-3 py-2 border border-borderLine rounded-lg font-mono font-bold text-sm focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-navy-800 uppercase text-[11px] mb-1">Coupon Code / Ref (Optional)</label>
+            <input
+              type="text"
+              value={walletCouponCode}
+              onChange={(e) => setWalletCouponCode(e.target.value)}
+              placeholder="e.g. GIFT-2026-101"
+              className="w-full px-3 py-2 border border-borderLine rounded-lg font-mono focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div>
+            <label className="block font-bold text-navy-800 uppercase text-[11px] mb-1">Remarks (Optional)</label>
+            <input
+              type="text"
+              value={walletRemarks}
+              onChange={(e) => setWalletRemarks(e.target.value)}
+              placeholder="e.g. Festival / Meal coupon issued"
+              className="w-full px-3 py-2 border border-borderLine rounded-lg focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div className="flex justify-end space-x-2 pt-3 border-t border-borderLine">
+            <button type="button" onClick={() => setIsWalletModalOpen(false)} className="px-4 py-2 rounded-lg border border-borderLine font-semibold text-textSecondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={redeemingWallet} className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+              {redeemingWallet ? 'Adding...' : 'Add to Wallet'}
             </button>
           </div>
         </form>

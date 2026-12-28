@@ -36,6 +36,7 @@ export const sales = pgTable('sales', {
 
   subtotal: numeric('subtotal', { precision: 12, scale: 2 }).default('0.00').notNull(),
   discountAmount: numeric('discount_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
+  walletUsed: numeric('wallet_used', { precision: 12, scale: 2 }).default('0.00').notNull(),
   taxAmount: numeric('tax_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
   totalAmount: numeric('total_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
 

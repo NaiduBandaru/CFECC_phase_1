@@ -439,6 +439,7 @@ employeesRouter.get('/:id', authenticateToken, async (req: Request, res: Respons
           specialEligibility: parseFloat(employee.special_eligibility || '0'),
           currentOutstanding: parseFloat(employee.current_outstanding),
           availableCredit: parseFloat(employee.available_credit),
+          couponWalletBalance: parseFloat(employee.coupon_wallet_balance || '0'),
           billingCycleDay: employee.billing_cycle_day,
         },
         documents: docsResult.rows,
@@ -635,6 +636,96 @@ employeesRouter.put('/:id/credit', authenticateToken, requireRole('SUPER_ADMIN')
       message: 'Store credit settings updated successfully',
       creditLimit: newLimit,
       availableCredit: newAvailable,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 6b. Get Employee Coupon Wallet Balance & Transactions
+employeesRouter.get('/:id/coupon-wallet', authenticateToken, async (req: Request, res: Response, next) => {
+  try {
+    const employeeId = parseInt(req.params.id as string, 10);
+    const empRes = await executeRawSql(`
+      SELECT id, employee_code, first_name, last_name, COALESCE(coupon_wallet_balance, 0) as coupon_wallet_balance
+      FROM employees WHERE id = ${employeeId};
+    `);
+    if (!empRes.rows || empRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+    const txRes = await executeRawSql(`
+      SELECT id, transaction_type, amount, balance_after, coupon_code, reference_id, remarks, created_at
+      FROM coupon_wallet_transactions
+      WHERE employee_id = ${employeeId}
+      ORDER BY created_at DESC, id DESC
+      LIMIT 50;
+    `);
+    return res.json({
+      success: true,
+      balance: parseFloat(empRes.rows[0].coupon_wallet_balance || '0'),
+      transactions: txRes.rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 6c. Redeem / Load Coupon into Employee Wallet
+employeesRouter.post('/:id/coupon-wallet/redeem', authenticateToken, requireRole('SUPER_ADMIN', 'HR_PAYROLL', 'STORE_MANAGER', 'SALES_CASHIER'), async (req: Request, res: Response, next) => {
+  try {
+    const employeeId = parseInt(req.params.id as string, 10);
+    const amount = parseFloat(req.body?.amount || '0');
+    const couponCode = (req.body?.couponCode || '').trim();
+    const remarks = (req.body?.remarks || '').trim();
+
+    if (Number.isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: 'Coupon amount must be greater than 0.' });
+    }
+
+    const empRes = await executeRawSql(`
+      SELECT id, employee_code, first_name, last_name, COALESCE(coupon_wallet_balance, 0) as coupon_wallet_balance
+      FROM employees WHERE id = ${employeeId};
+    `);
+    if (!empRes.rows || empRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+
+    const currentBalance = parseFloat(empRes.rows[0].coupon_wallet_balance || '0');
+    const newBalance = Math.round((currentBalance + amount) * 100) / 100;
+
+    await executeRawSql(`
+      UPDATE employees SET
+        coupon_wallet_balance = ${newBalance.toFixed(2)},
+        updated_at = NOW()
+      WHERE id = ${employeeId};
+    `);
+
+    const safeCode = couponCode ? `'${couponCode.replace(/'/g, "''")}'` : 'NULL';
+    const safeRemarks = remarks
+      ? `'${remarks.replace(/'/g, "''")}'`
+      : `'Coupon redeemed to wallet${couponCode ? ` (${couponCode.replace(/'/g, "''")})` : ''}'`;
+
+    await executeRawSql(`
+      INSERT INTO coupon_wallet_transactions (
+        employee_id, transaction_type, amount, balance_after, coupon_code, remarks, created_by
+      ) VALUES (
+        ${employeeId}, 'REDEEM_LOAD', ${amount.toFixed(2)}, ${newBalance.toFixed(2)}, ${safeCode}, ${safeRemarks}, ${req.user?.id || 'NULL'}
+      );
+    `);
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'COUPON_WALLET_REDEEM',
+      entity: 'EMPLOYEE',
+      entityId: employeeId,
+      newValues: { amount, couponCode, newBalance },
+      ipAddress: req.ip,
+    });
+
+    return res.json({
+      success: true,
+      message: `₹${amount.toFixed(2)} added to coupon wallet. New balance: ₹${newBalance.toFixed(2)}.`,
+      balance: newBalance,
     });
   } catch (err) {
     next(err);

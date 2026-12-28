@@ -18,6 +18,7 @@ posRouter.get('/lookup-employee', authenticateToken, async (req: Request, res: R
       SELECT 
         e.id, e.employee_code, e.first_name, e.last_name, e.mobile, e.email, e.profile_image_url,
         e.cs_no, e.category, e.credit_enabled, e.credit_limit, e.current_outstanding, e.available_credit,
+        COALESCE(e.coupon_wallet_balance, 0) as coupon_wallet_balance,
         e.share_capital, e.thrift_deposit, e.domestic_balance, e.festival_advance_balance, e.unrecovered_dues,
         e.employment_status, d.name as department_name, des.title as designation_title
       FROM employees e
@@ -49,6 +50,7 @@ posRouter.get('/lookup-employee', authenticateToken, async (req: Request, res: R
         creditLimit: parseFloat(r.credit_limit),
         currentOutstanding: parseFloat(r.current_outstanding),
         availableCredit: parseFloat(r.available_credit),
+        couponWalletBalance: parseFloat(r.coupon_wallet_balance || 0),
         shareCapital: parseFloat(r.share_capital || 0),
         thriftDeposit: parseFloat(r.thrift_deposit || 0),
         domesticBalance: parseFloat(r.domestic_balance || 0),
@@ -161,6 +163,7 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       paymentMode = 'EMPLOYEE_CREDIT', // 'EMPLOYEE_CREDIT', 'CASH', 'UPI', 'SPLIT'
       notes,
       couponAmount = 0,
+      useCouponWallet = false,
       allowCreditOverride = false,
     } = req.body;
 
@@ -191,17 +194,14 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
     totalDiscount += couponDeduction;
 
     const totalAmount = Math.max(0, Math.round((grossTotal - totalDiscount) * 100) / 100);
-    const subtotal = Math.max(0, Math.round((totalAmount - totalTax) * 100) / 100);
+    const subtotal = Math.max(0, Math.round((grossTotal - totalTax) * 100) / 100);
 
-    // 2. If Employee Credit, verify limits
+    // 2. Fetch employee (if selected) & verify credit / coupon wallet
     let employeeData: any = null;
-    if (paymentMode === 'EMPLOYEE_CREDIT') {
-      if (!employeeId) {
-        return res.status(400).json({ success: false, message: 'Employee must be selected for Employee Store Credit.' });
-      }
-
+    if (employeeId) {
       const empRes = await executeRawSql(`
-        SELECT id, employee_code, cs_no, first_name, last_name, credit_enabled, credit_limit, current_outstanding, available_credit
+        SELECT id, employee_code, cs_no, first_name, last_name, credit_enabled, credit_limit, current_outstanding, available_credit,
+               COALESCE(coupon_wallet_balance, 0) as coupon_wallet_balance
         FROM employees
         WHERE id = ${employeeId}
       `);
@@ -209,8 +209,13 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       if (!empRes.rows || empRes.rows.length === 0) {
         return res.status(404).json({ success: false, message: 'Employee not found.' });
       }
-
       employeeData = empRes.rows[0];
+    }
+
+    if (paymentMode === 'EMPLOYEE_CREDIT') {
+      if (!employeeData) {
+        return res.status(400).json({ success: false, message: 'Employee must be selected for Employee Store Credit.' });
+      }
 
       if (!employeeData.credit_enabled) {
         return res.status(400).json({
@@ -218,23 +223,23 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
           message: `Store credit is disabled for ${employeeData.first_name} ${employeeData.last_name}.`,
         });
       }
+    }
 
+    const walletBalance = employeeData ? parseFloat(employeeData.coupon_wallet_balance || '0') : 0;
+    const walletUsed = (useCouponWallet && employeeData && walletBalance > 0)
+      ? Math.round(Math.min(walletBalance, totalAmount) * 100) / 100
+      : 0;
+    const netAfterWallet = Math.max(0, Math.round((totalAmount - walletUsed) * 100) / 100);
+
+    if (paymentMode === 'EMPLOYEE_CREDIT' && employeeData) {
       const availableCredit = parseFloat(employeeData.available_credit);
-      if (totalAmount > availableCredit && !allowCreditOverride) {
-        return res.status(400).json({
-          success: false,
-          code: 'CREDIT_LIMIT_EXCEEDED',
-          message: `Insufficient store credit. Bill amount (₹${totalAmount.toFixed(2)}) exceeds available credit (₹${availableCredit.toFixed(2)}).`,
-        });
-      }
-
-      if (totalAmount > availableCredit && allowCreditOverride) {
+      if (netAfterWallet > availableCredit) {
         await logAudit({
           userId: req.user?.id,
           action: 'CREDIT_LIMIT_OVERRIDE',
           entity: 'EMPLOYEE',
           entityId: String(employeeId),
-          newValues: { totalAmount, availableCredit, employeeCode: employeeData.employee_code },
+          newValues: { totalAmount, walletUsed, netAfterWallet, availableCredit, employeeCode: employeeData.employee_code },
           ipAddress: req.ip,
         });
       }
@@ -261,21 +266,23 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
     const activeShiftId = openShiftRes.rows[0]?.id || null;
 
     // 4. Record sale
-    const finalNotes = couponDeduction > 0
-      ? (notes ? `${notes} [Meal Coupon: ₹${couponDeduction.toFixed(2)}]` : `Meal Coupon: ₹${couponDeduction.toFixed(2)}`)
-      : (notes || null);
+    const noteParts: string[] = [];
+    if (notes) noteParts.push(notes);
+    if (couponDeduction > 0) noteParts.push(`[Meal Coupon: ₹${couponDeduction.toFixed(2)}]`);
+    if (walletUsed > 0) noteParts.push(`[Coupon Wallet: ₹${walletUsed.toFixed(2)}]`);
+    const finalNotes = noteParts.length > 0 ? noteParts.join(' ') : null;
 
     const saleRes = await executeRawSql(`
       INSERT INTO sales (
         shift_id, invoice_number, sale_type, employee_id, customer_name, customer_mobile,
-        subtotal, discount_amount, tax_amount, total_amount, payment_mode, payment_status,
+        subtotal, discount_amount, wallet_used, tax_amount, total_amount, payment_mode, payment_status,
         billed_by, notes
       ) VALUES (
         ${activeShiftId ? activeShiftId : 'NULL'},
         '${invoiceNumber}', '${paymentMode}', ${employeeId || 'NULL'},
         ${customerName ? `'${customerName.replace(/'/g, "''")}'` : 'NULL'},
         ${customerMobile ? `'${customerMobile.replace(/'/g, "''")}'` : 'NULL'},
-        ${subtotal.toFixed(2)}, ${totalDiscount.toFixed(2)}, ${totalTax.toFixed(2)}, ${totalAmount.toFixed(2)},
+        ${subtotal.toFixed(2)}, ${totalDiscount.toFixed(2)}, ${walletUsed.toFixed(2)}, ${totalTax.toFixed(2)}, ${totalAmount.toFixed(2)},
         '${paymentMode}', 'COMPLETED', ${req.user?.id || 'NULL'},
         ${finalNotes ? `'${finalNotes.replace(/'/g, "''")}'` : 'NULL'}
       ) RETURNING id;
@@ -435,10 +442,31 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       `);
     }
 
-    // 6. If Employee Credit: Update outstanding and ledger
+    // 6. Deduct Coupon Wallet (if used)
+    let remainingWalletBalance = walletBalance;
+    if (walletUsed > 0 && employeeData) {
+      remainingWalletBalance = Math.max(0, Math.round((walletBalance - walletUsed) * 100) / 100);
+      await executeRawSql(`
+        UPDATE employees SET
+          coupon_wallet_balance = ${remainingWalletBalance.toFixed(2)},
+          updated_at = NOW()
+        WHERE id = ${employeeId};
+      `);
+
+      await executeRawSql(`
+        INSERT INTO coupon_wallet_transactions (
+          employee_id, transaction_type, amount, balance_after, reference_id, remarks, created_by
+        ) VALUES (
+          ${employeeId}, 'POS_PURCHASE', ${(-walletUsed).toFixed(2)}, ${remainingWalletBalance.toFixed(2)},
+          '${invoiceNumber}', 'POS Purchase via Coupon Wallet #${invoiceNumber}', ${req.user?.id || 'NULL'}
+        );
+      `);
+    }
+
+    // 7. If Employee Credit: Update outstanding and ledger ONLY for netAfterWallet (not walletUsed)
     if (paymentMode === 'EMPLOYEE_CREDIT' && employeeData) {
       const oldOutstanding = parseFloat(employeeData.current_outstanding);
-      const newOutstanding = oldOutstanding + totalAmount;
+      const newOutstanding = oldOutstanding + netAfterWallet;
       const newAvailable = Math.max(0, parseFloat(employeeData.credit_limit) - newOutstanding);
 
       await executeRawSql(`
@@ -449,16 +477,18 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         WHERE id = ${employeeId};
       `);
 
-      await executeRawSql(`
-        INSERT INTO employee_ledger (
-          employee_id, transaction_date, transaction_type, reference_type, reference_id,
-          debit_amount, credit_amount, running_balance, remarks, created_by
-        ) VALUES (
-          ${employeeId}, NOW(), 'CREDIT_SALE', 'SALE', '${invoiceNumber}',
-          ${totalAmount.toFixed(2)}, 0.00, ${newOutstanding.toFixed(2)},
-          'POS Store Credit Purchase #${invoiceNumber}', ${req.user?.id || 'NULL'}
-        );
-      `);
+      if (netAfterWallet > 0) {
+        await executeRawSql(`
+          INSERT INTO employee_ledger (
+            employee_id, transaction_date, transaction_type, reference_type, reference_id,
+            debit_amount, credit_amount, running_balance, remarks, created_by
+          ) VALUES (
+            ${employeeId}, NOW(), 'CREDIT_SALE', 'SALE', '${invoiceNumber}',
+            ${netAfterWallet.toFixed(2)}, 0.00, ${newOutstanding.toFixed(2)},
+            'POS Store Credit Purchase #${invoiceNumber}${walletUsed > 0 ? ` (after ₹${walletUsed.toFixed(2)} Coupon Wallet)` : ''}', ${req.user?.id || 'NULL'}
+          );
+        `);
+      }
     }
 
     await logAudit({
@@ -466,7 +496,7 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
       action: 'POS_CHECKOUT',
       entity: 'SALE',
       entityId: saleId,
-      newValues: { invoiceNumber, totalAmount, paymentMode, employeeId },
+      newValues: { invoiceNumber, totalAmount, walletUsed, netAfterWallet, paymentMode, employeeId },
       ipAddress: req.ip,
     });
 
@@ -477,6 +507,9 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         id: saleId,
         invoiceNumber,
         totalAmount,
+        walletUsed,
+        remainingWalletBalance,
+        netAfterWallet,
         subtotal,
         discountAmount: totalDiscount,
         couponAmount: couponDeduction,
@@ -486,7 +519,7 @@ posRouter.post('/checkout', authenticateToken, async (req: Request, res: Respons
         csNo: employeeData ? employeeData.cs_no : null,
         creditLimit: employeeData ? parseFloat(employeeData.credit_limit || '0') : null,
         totalBillsAmt: employeeData
-          ? parseFloat(employeeData.current_outstanding || '0') + (paymentMode === 'EMPLOYEE_CREDIT' ? totalAmount : 0)
+          ? parseFloat(employeeData.current_outstanding || '0') + (paymentMode === 'EMPLOYEE_CREDIT' ? netAfterWallet : 0)
           : null,
         employeeName: employeeData ? `${employeeData.first_name} ${employeeData.last_name}` : customerName,
         createdAt: new Date().toISOString(),

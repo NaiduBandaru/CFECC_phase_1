@@ -76,7 +76,33 @@ export const POSTerminalPage: React.FC = () => {
   const [couponAmount, setCouponAmount] = useState<string>('');
   const [isCheckingOut, setIsCheckingOut] = useState<boolean>(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [allowCreditOverride, setAllowCreditOverride] = useState<boolean>(false);
+  const [useCouponWallet, setUseCouponWallet] = useState<boolean>(true);
+  const [showQuickLoadCoupon, setShowQuickLoadCoupon] = useState<boolean>(false);
+  const [quickLoadCouponAmt, setQuickLoadCouponAmt] = useState<string>('');
+  const [loadingQuickCoupon, setLoadingQuickCoupon] = useState<boolean>(false);
+
+  const handleQuickLoadCoupon = async () => {
+    if (!selectedEmployee) return;
+    const amt = parseFloat(quickLoadCouponAmt);
+    if (Number.isNaN(amt) || amt <= 0) return;
+    try {
+      setLoadingQuickCoupon(true);
+      const res = await api.post(`/employees/${selectedEmployee.id}/coupon-wallet/redeem`, {
+        amount: amt,
+        remarks: 'Loaded at POS counter',
+      });
+      if (res.data.success) {
+        setSelectedEmployee({ ...selectedEmployee, couponWalletBalance: res.data.balance });
+        setUseCouponWallet(true);
+        setQuickLoadCouponAmt('');
+        setShowQuickLoadCoupon(false);
+      }
+    } catch (err: any) {
+      setCheckoutError(err.response?.data?.message || 'Failed to load coupon into wallet');
+    } finally {
+      setLoadingQuickCoupon(false);
+    }
+  };
   const [justScannedCode, setJustScannedCode] = useState<string | null>(null);
 
   // Live Terminal Clock & Fullscreen State
@@ -439,9 +465,15 @@ export const POSTerminalPage: React.FC = () => {
     }).join('');
 
     const taxVal = parseFloat(sale.totalTax || sale.taxAmount || 0).toFixed(2);
-    const basicPriceVal = Math.max(0, parseFloat(sale.totalAmount || sale.netPayable || 0) - parseFloat(taxVal)).toFixed(2);
+    const basicPriceVal = (
+      sale.subtotal !== undefined && sale.subtotal !== null
+        ? parseFloat(sale.subtotal)
+        : Math.max(0, parseFloat(sale.grandTotal || sale.totalAmount || 0) - parseFloat(taxVal))
+    ).toFixed(2);
     const couponVal = parseFloat(sale.couponAmount || sale.discountAmount || 0);
+    const walletVal = parseFloat(sale.walletUsed || sale.wallet_used || 0);
     const totalVal = parseFloat(sale.totalAmount || sale.netPayable || 0).toFixed(2);
+    const netDueAfterWalletVal = Math.max(0, parseFloat(totalVal) - walletVal).toFixed(2);
     const isCredit = (sale.paymentMode || sale.payment_mode) === 'EMPLOYEE_CREDIT';
     const empNo = sale.employee?.employeeCode || sale.employee?.employee_code || sale.employeeCode || sale.employee_code || '';
     const csNo = sale.employee?.csNo || sale.employee?.cs_no || sale.csNo || sale.cs_no || '';
@@ -511,9 +543,10 @@ export const POSTerminalPage: React.FC = () => {
           <div class="dashed-top dashed-bottom py-1 my-1" style="font-size: 9.5px;">
             <div class="flex-row"><span>TOTAL (CGST+SGST + BASIC):</span><span>₹${taxVal} + ₹${basicPriceVal}</span></div>
             ${couponVal > 0 ? `<div class="flex-row font-bold"><span>Meal Coupon:</span><span>-₹${couponVal.toFixed(2)}</span></div>` : ''}
+            ${walletVal > 0 ? `<div class="flex-row font-bold"><span>Coupon Wallet Used:</span><span>-₹${walletVal.toFixed(2)}</span></div>` : ''}
             <div class="flex-row font-bold" style="font-size: 11.5px; margin-top: 3px;">
-              <span>NET PAYABLE:</span>
-              <span>₹${totalVal}</span>
+              <span>${walletVal > 0 ? 'NET CREDIT/DUE:' : 'NET PAYABLE:'}</span>
+              <span>₹${walletVal > 0 ? netDueAfterWalletVal : totalVal}</span>
             </div>
           </div>
           <div style="font-size: 8.5px; margin-top: 4px;">
@@ -610,23 +643,26 @@ export const POSTerminalPage: React.FC = () => {
   const couponNumeric = Math.min(grandTotal, Math.max(0, parseFloat(couponAmount) || 0));
   const netPayable = Math.max(0, Math.round((grandTotal - couponNumeric) * 100) / 100);
 
+  // Persistent Employee Coupon Wallet Deduction (consumed before Credit; remainder stays in wallet)
+  const walletBalanceNum = selectedEmployee ? parseFloat(selectedEmployee.couponWalletBalance || 0) : 0;
+  const walletUsedPreview =
+    useCouponWallet && selectedEmployee && walletBalanceNum > 0
+      ? Math.round(Math.min(walletBalanceNum, netPayable) * 100) / 100
+      : 0;
+  const remainingAfterWallet = Math.max(0, Math.round((netPayable - walletUsedPreview) * 100) / 100);
+  const remainingWalletAfterSale = Math.max(0, Math.round((walletBalanceNum - walletUsedPreview) * 100) / 100);
+
   // Cash Change Return calculation
   const tenderedNumeric = parseFloat(cashTendered) || 0;
-  const changeToReturn = Math.max(0, tenderedNumeric - netPayable);
+  const changeToReturn = Math.max(0, tenderedNumeric - remainingAfterWallet);
 
-  // Credit validation: check if order exceeds available credit
+  // Credit validation: check if remaining difference after wallet exceeds available credit
   const availableCreditNum = selectedEmployee ? parseFloat(selectedEmployee.availableCredit || 0) : 0;
-  const isCreditExceeded = paymentMode === 'EMPLOYEE_CREDIT' && selectedEmployee && netPayable > availableCreditNum;
+  const isCreditExceeded = paymentMode === 'EMPLOYEE_CREDIT' && selectedEmployee && remainingAfterWallet > availableCreditNum;
 
   // Checkout execution
   const handleCheckout = async () => {
     if (cart.length === 0) return;
-    if (isCreditExceeded && !allowCreditOverride) {
-      setCheckoutError(
-        `Order payable amount (₹${netPayable.toFixed(2)}) exceeds available credit limit (₹${availableCreditNum.toFixed(2)}).`
-      );
-      return;
-    }
 
     setCheckoutError(null);
     setIsCheckingOut(true);
@@ -638,7 +674,8 @@ export const POSTerminalPage: React.FC = () => {
         customerMobile: selectedEmployee?.mobile || null,
         paymentMode,
         couponAmount: couponNumeric,
-        allowCreditOverride: isCreditExceeded && allowCreditOverride,
+        useCouponWallet: Boolean(useCouponWallet && selectedEmployee && walletBalanceNum > 0),
+        allowCreditOverride: Boolean(isCreditExceeded),
         items: cart.map((c) => ({
           itemId: c.itemId,
           quantity: c.quantity,
@@ -670,7 +707,7 @@ export const POSTerminalPage: React.FC = () => {
         // Reset Cart, Tender & Coupon
         setCart([]);
         setSelectedEmployee(null);
-        setAllowCreditOverride(false);
+        setUseCouponWallet(true);
         setCashTendered('');
         setCouponAmount('');
         fetchInitialCatalog();
@@ -1143,6 +1180,12 @@ export const POSTerminalPage: React.FC = () => {
                       ₹{parseFloat(selectedEmployee.availableCredit || 0).toFixed(2)}
                     </span>
                   </div>
+                  <div className="flex justify-between font-semibold">
+                    <span className="text-slate-600">Coupon Wallet:</span>
+                    <span className="font-mono text-amber-700 font-bold">
+                      ₹{parseFloat(selectedEmployee.couponWalletBalance || 0).toFixed(2)}
+                    </span>
+                  </div>
                   <div className="w-full bg-blue-200/70 h-1.5 rounded-full overflow-hidden">
                     <div
                       className="bg-primary h-full rounded-full transition-all"
@@ -1373,47 +1416,117 @@ export const POSTerminalPage: React.FC = () => {
                 <span className="font-mono font-bold text-slate-800">₹{grandTotal.toFixed(2)}</span>
               </div>
 
-              {/* Meal / Food Coupon Deduction (COUPAMT) */}
-              <div className="flex items-center justify-between pt-1 border-t border-dashed border-slate-200">
-                <span className="text-[11px] font-semibold text-slate-600 flex items-center space-x-1">
-                  <span>Meal Coupon (COUPAMT):</span>
-                </span>
-                <div className="flex items-center space-x-1 w-32">
-                  <span className="text-slate-400 text-xs">₹</span>
-                  <div className="relative flex-1">
-                    <input
-                      type="number"
-                      min="0"
-                      max={grandTotal}
-                      step="any"
-                      placeholder="0.00"
-                      value={couponAmount}
-                      onChange={(e) => setCouponAmount(e.target.value)}
-                      className="w-full pl-2 pr-6 py-0.5 text-right font-mono font-bold text-xs bg-white border border-slate-300 rounded focus:border-primary focus:outline-none"
-                    />
-                    {couponAmount !== '' && (
+              {/* Unified Coupon Wallet / Meal Coupon (COUPAMT) */}
+              {selectedEmployee ? (
+                <div className="p-2 rounded-lg bg-amber-50/90 border border-amber-200 space-y-1.5 mt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    {walletBalanceNum > 0 ? (
+                      <label className="flex items-center space-x-1.5 text-[11px] font-bold text-amber-900 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={useCouponWallet}
+                          onChange={(e) => setUseCouponWallet(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded text-amber-600"
+                        />
+                        <span>Coupon Wallet (Avail: ₹{walletBalanceNum.toFixed(2)})</span>
+                      </label>
+                    ) : (
+                      <span className="text-[11px] font-bold text-amber-900">
+                        Coupon Wallet: ₹0.00
+                      </span>
+                    )}
+                    <div className="flex items-center space-x-2">
+                      {walletUsedPreview > 0 && (
+                        <span className="font-mono font-bold text-emerald-700 text-[11px]">
+                          - ₹{walletUsedPreview.toFixed(2)}
+                        </span>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setCouponAmount('')}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 p-0.5 transition-colors"
-                        title="Clear Meal Coupon"
+                        onClick={() => setShowQuickLoadCoupon((v) => !v)}
+                        className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        {showQuickLoadCoupon ? 'Cancel' : '+ Add Coupon'}
                       </button>
-                    )}
+                    </div>
                   </div>
+                  {showQuickLoadCoupon && (
+                    <div className="flex items-center space-x-1.5 pt-1 border-t border-amber-200/70">
+                      <span className="text-[10px] font-semibold text-amber-900">Load ₹</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="Amount"
+                        value={quickLoadCouponAmt}
+                        onChange={(e) => setQuickLoadCouponAmt(e.target.value)}
+                        className="flex-1 px-2 py-0.5 text-xs font-mono font-bold bg-white border border-amber-300 rounded focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={loadingQuickCoupon || !(parseFloat(quickLoadCouponAmt) > 0)}
+                        onClick={handleQuickLoadCoupon}
+                        className="px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold disabled:opacity-50"
+                      >
+                        {loadingQuickCoupon ? '...' : 'Add'}
+                      </button>
+                    </div>
+                  )}
+                  {walletBalanceNum > 0 && useCouponWallet && (
+                    <div className="flex justify-between text-[10px] text-amber-800 font-medium pl-5">
+                      <span>Remaining Wallet After Bill:</span>
+                      <span className="font-mono font-bold">₹{remainingWalletAfterSale.toFixed(2)}</span>
+                    </div>
+                  )}
                 </div>
-              </div>
-              {couponNumeric > 0 && (
-                <div className="flex justify-between text-[11px] text-emerald-700 font-medium">
-                  <span>Coupon Deduction:</span>
-                  <span className="font-mono font-bold">- ₹{couponNumeric.toFixed(2)}</span>
-                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between pt-1 border-t border-dashed border-slate-200">
+                    <span className="text-[11px] font-semibold text-slate-600 flex items-center space-x-1">
+                      <span>Meal Coupon (COUPAMT):</span>
+                    </span>
+                    <div className="flex items-center space-x-1 w-32">
+                      <span className="text-slate-400 text-xs">₹</span>
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          min="0"
+                          max={grandTotal}
+                          step="any"
+                          placeholder="0.00"
+                          value={couponAmount}
+                          onChange={(e) => setCouponAmount(e.target.value)}
+                          className="w-full pl-2 pr-6 py-0.5 text-right font-mono font-bold text-xs bg-white border border-slate-300 rounded focus:border-primary focus:outline-none"
+                        />
+                        {couponAmount !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => setCouponAmount('')}
+                            className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 p-0.5 transition-colors"
+                            title="Clear Meal Coupon"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {couponNumeric > 0 && (
+                    <div className="flex justify-between text-[11px] text-emerald-700 font-medium">
+                      <span>Coupon Deduction:</span>
+                      <span className="font-mono font-bold">- ₹{couponNumeric.toFixed(2)}</span>
+                    </div>
+                  )}
+                </>
               )}
 
               <div className="flex justify-between items-center text-sm font-bold text-navy-800 pt-1 border-t border-slate-200">
-                <span className="uppercase text-xs tracking-wider">Net Amount Due</span>
-                <span className="text-xl font-black font-mono text-primary">₹{netPayable.toFixed(2)}</span>
+                <span className="uppercase text-xs tracking-wider">
+                  {walletUsedPreview > 0
+                    ? `Net Due (${paymentMode === 'EMPLOYEE_CREDIT' ? 'From Credit' : 'To Pay'})`
+                    : 'Net Amount Due'}
+                </span>
+                <span className="text-xl font-black font-mono text-primary">₹{remainingAfterWallet.toFixed(2)}</span>
               </div>
             </div>
 
@@ -1508,24 +1621,13 @@ export const POSTerminalPage: React.FC = () => {
               </div>
             )}
 
-            {/* Exceeded Warning */}
+            {/* Exceeded Warning (FoxPro-style warning only — does not block sale) */}
             {isCreditExceeded && (
-              <div className="p-2.5 bg-rose-50 border border-rose-300 text-rose-800 text-[11px] rounded-lg space-y-2">
-                <div className="flex items-start space-x-1.5">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600 mt-0.5" />
-                  <span>
-                    Bill amount (₹{netPayable.toFixed(2)}) exceeds available credit (₹{availableCreditNum.toFixed(2)}). Switch tender to Cash/UPI or authorize override.
-                  </span>
-                </div>
-                <label className="flex items-center space-x-2 pt-1 border-t border-rose-200 cursor-pointer select-none font-bold text-rose-900">
-                  <input
-                    type="checkbox"
-                    checked={allowCreditOverride}
-                    onChange={(e) => setAllowCreditOverride(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded text-rose-600"
-                  />
-                  <span>Allowable for more? (Supervisor Credit Override)</span>
-                </label>
+              <div className="p-2.5 bg-amber-50 border border-amber-300 text-amber-900 text-[11px] rounded-lg flex items-start space-x-1.5">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600 mt-0.5" />
+                <span>
+                  <strong>Credit Limit Warning:</strong> Remaining due (₹{remainingAfterWallet.toFixed(2)}) exceeds available credit (₹{availableCreditNum.toFixed(2)}). Sale can still be completed.
+                </span>
               </div>
             )}
 
@@ -1540,7 +1642,7 @@ export const POSTerminalPage: React.FC = () => {
             <button
               type="button"
               onClick={handleCheckout}
-              disabled={cart.length === 0 || isCheckingOut || (isCreditExceeded && !allowCreditOverride)}
+              disabled={cart.length === 0 || isCheckingOut}
               className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md hover:shadow-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center space-x-2 active:scale-[0.99]"
             >
               {isCheckingOut ? (
@@ -1548,7 +1650,7 @@ export const POSTerminalPage: React.FC = () => {
               ) : (
                 <>
                   <CheckCircle className="w-4 h-4" />
-                  <span>COMPLETE SALE &bull; ₹{netPayable.toFixed(2)}</span>
+                  <span>COMPLETE SALE &bull; ₹{remainingAfterWallet.toFixed(2)}</span>
                   <ArrowRight className="w-4 h-4 ml-1" />
                 </>
               )}
@@ -1596,11 +1698,21 @@ export const POSTerminalPage: React.FC = () => {
             {/* 2. Compact Key Details Card */}
             <div className="bg-slate-50 border border-slate-200/90 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                <span className="text-xs text-slate-500 font-semibold">Total Paid</span>
+                <span className="text-xs text-slate-500 font-semibold">Total Bill</span>
                 <span className="font-mono font-black text-xl text-emerald-600">
                   ₹{parseFloat(completedSale.totalAmount || completedSale.netPayable || 0).toFixed(2)}
                 </span>
               </div>
+              {parseFloat(completedSale.walletUsed || 0) > 0 && (
+                <div className="flex items-center justify-between text-[11px] bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  <span className="text-amber-900 font-semibold">
+                    Coupon Wallet Used: <strong className="font-mono">-₹{parseFloat(completedSale.walletUsed).toFixed(2)}</strong>
+                  </span>
+                  <span className="text-amber-800 font-mono font-bold">
+                    Bal: ₹{parseFloat(completedSale.remainingWalletBalance ?? 0).toFixed(2)}
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
                 <div>
                   <span className="text-[10px] text-slate-400 uppercase font-semibold block">Customer</span>

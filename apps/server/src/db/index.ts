@@ -836,7 +836,23 @@ async function ensureTablesCreated() {
     ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS other_charges NUMERIC(12, 2) DEFAULT 0.00;
     ALTER TABLE employees ADD COLUMN IF NOT EXISTS special_eligibility NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE employees ADD COLUMN IF NOT EXISTS coupon_wallet_balance NUMERIC(12, 2) DEFAULT 0.00 NOT NULL;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS purchase_rate NUMERIC(12, 2) DEFAULT 0.00;
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS wallet_used NUMERIC(12, 2) DEFAULT 0.00 NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS coupon_wallet_transactions (
+      id SERIAL PRIMARY KEY,
+      employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      transaction_type TEXT NOT NULL,
+      amount NUMERIC(12, 2) NOT NULL,
+      balance_after NUMERIC(12, 2) NOT NULL,
+      coupon_code TEXT,
+      reference_id TEXT,
+      remarks TEXT,
+      created_by INTEGER,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_coupon_wallet_tx_emp ON coupon_wallet_transactions(employee_id, created_at DESC);
 
     -- Sale items & Employee Invoices FoxPro 10-head snapshots
     ALTER TABLE employee_invoices ADD COLUMN IF NOT EXISTS domestic_installment NUMERIC(12, 2) DEFAULT 0.00;

@@ -469,10 +469,11 @@ salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'S
         );
       `);
 
-      // Restock inventory
+      // Restock inventory (both current_stock and Batch 1 SQTY1)
       await executeRawSql(`
         UPDATE items SET
           current_stock = current_stock + ${line.quantity.toFixed(3)},
+          batch1_qty = COALESCE(batch1_qty, 0) + ${line.quantity.toFixed(3)},
           updated_at = NOW()
         WHERE id = ${line.itemId};
       `);
@@ -492,12 +493,36 @@ salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'S
       `);
     }
 
-    // 4. Reverse Employee Credit & ledger if billed via credit
-    if (sale.payment_mode === 'EMPLOYEE_CREDIT' && sale.employee_id) {
+    // 4. Reverse Coupon Wallet & Employee Credit if applicable
+    const saleWalletUsed = parseFloat(sale.wallet_used || '0');
+    const saleTotalAmt = Math.max(0.01, parseFloat(sale.total_amount || '0'));
+    const walletRefundPart = saleWalletUsed > 0 && sale.employee_id
+      ? Math.round(Math.min(saleWalletUsed, (saleWalletUsed / saleTotalAmt) * totalRefundAmount) * 100) / 100
+      : 0;
+    const creditRefundPart = Math.max(0, Math.round((totalRefundAmount - walletRefundPart) * 100) / 100);
+
+    if (walletRefundPart > 0 && sale.employee_id) {
+      const wRes = await executeRawSql(`SELECT COALESCE(coupon_wallet_balance, 0) as coupon_wallet_balance FROM employees WHERE id = ${sale.employee_id}`);
+      const curW = parseFloat(wRes.rows[0]?.coupon_wallet_balance || '0');
+      const newW = Math.round((curW + walletRefundPart) * 100) / 100;
+      await executeRawSql(`
+        UPDATE employees SET coupon_wallet_balance = ${newW.toFixed(2)}, updated_at = NOW() WHERE id = ${sale.employee_id};
+      `);
+      await executeRawSql(`
+        INSERT INTO coupon_wallet_transactions (
+          employee_id, transaction_type, amount, balance_after, reference_id, remarks, created_by
+        ) VALUES (
+          ${sale.employee_id}, 'POS_RETURN', ${walletRefundPart.toFixed(2)}, ${newW.toFixed(2)},
+          '${returnNumber}', '14-Day Return Wallet Refund for ${sale.invoice_number}', ${req.user?.id || 'NULL'}
+        );
+      `);
+    }
+
+    if (sale.payment_mode === 'EMPLOYEE_CREDIT' && sale.employee_id && creditRefundPart > 0) {
       await executeRawSql(`
         UPDATE employees SET
-          current_outstanding = GREATEST(0.00, current_outstanding - ${totalRefundAmount.toFixed(2)}),
-          available_credit = LEAST(credit_limit, available_credit + ${totalRefundAmount.toFixed(2)}),
+          current_outstanding = GREATEST(0.00, current_outstanding - ${creditRefundPart.toFixed(2)}),
+          available_credit = LEAST(credit_limit, available_credit + ${creditRefundPart.toFixed(2)}),
           updated_at = NOW()
         WHERE id = ${sale.employee_id};
       `);
@@ -512,7 +537,7 @@ salesRouter.post('/:id/return', authenticateToken, requireRole('SUPER_ADMIN', 'S
           debit_amount, credit_amount, running_balance, remarks, created_by
         ) VALUES (
           ${sale.employee_id}, NOW(), 'CREDIT', 'SALE_RETURN', '${returnNumber}',
-          0.00, ${totalRefundAmount.toFixed(2)}, ${runningBalance.toFixed(2)},
+          0.00, ${creditRefundPart.toFixed(2)}, ${runningBalance.toFixed(2)},
           '14-Day Return Refund for ${sale.invoice_number} (${combinedReason.replace(/'/g, "''")})',
           ${req.user?.id || 'NULL'}
         );
@@ -584,6 +609,7 @@ salesRouter.post('/:id/cancel', authenticateToken, requireRole('SUPER_ADMIN', 'S
       await executeRawSql(`
         UPDATE items SET
           current_stock = current_stock + ${qty.toFixed(3)},
+          batch1_qty = COALESCE(batch1_qty, 0) + ${qty.toFixed(3)},
           updated_at = NOW()
         WHERE id = ${itm.item_id};
       `);
@@ -602,16 +628,36 @@ salesRouter.post('/:id/cancel', authenticateToken, requireRole('SUPER_ADMIN', 'S
       `);
     }
 
-    // 2. If Employee Credit, reverse employee outstanding and restore available credit
-    if (sale.payment_mode === 'EMPLOYEE_CREDIT' && sale.employee_id) {
-      const refundAmount = parseFloat(sale.total_amount);
+    // 2. Reverse Coupon Wallet & Employee Credit if applicable
+    const cancelWalletUsed = parseFloat(sale.wallet_used || '0');
+    if (cancelWalletUsed > 0 && sale.employee_id) {
+      const wRes = await executeRawSql(`SELECT COALESCE(coupon_wallet_balance, 0) as coupon_wallet_balance FROM employees WHERE id = ${sale.employee_id}`);
+      const curW = parseFloat(wRes.rows[0]?.coupon_wallet_balance || '0');
+      const newW = Math.round((curW + cancelWalletUsed) * 100) / 100;
       await executeRawSql(`
-        UPDATE employees SET
-          current_outstanding = GREATEST(0.00, current_outstanding - ${refundAmount.toFixed(2)}),
-          available_credit = LEAST(credit_limit, available_credit + ${refundAmount.toFixed(2)}),
-          updated_at = NOW()
-        WHERE id = ${sale.employee_id};
+        UPDATE employees SET coupon_wallet_balance = ${newW.toFixed(2)}, updated_at = NOW() WHERE id = ${sale.employee_id};
       `);
+      await executeRawSql(`
+        INSERT INTO coupon_wallet_transactions (
+          employee_id, transaction_type, amount, balance_after, reference_id, remarks, created_by
+        ) VALUES (
+          ${sale.employee_id}, 'POS_RETURN', ${cancelWalletUsed.toFixed(2)}, ${newW.toFixed(2)},
+          '${sale.invoice_number}', 'Wallet refund for cancelled invoice ${sale.invoice_number}', ${req.user?.id || 'NULL'}
+        );
+      `);
+    }
+
+    if (sale.payment_mode === 'EMPLOYEE_CREDIT' && sale.employee_id) {
+      const refundAmount = Math.max(0, parseFloat(sale.total_amount) - cancelWalletUsed);
+      if (refundAmount > 0) {
+        await executeRawSql(`
+          UPDATE employees SET
+            current_outstanding = GREATEST(0.00, current_outstanding - ${refundAmount.toFixed(2)}),
+            available_credit = LEAST(credit_limit, available_credit + ${refundAmount.toFixed(2)}),
+            updated_at = NOW()
+          WHERE id = ${sale.employee_id};
+        `);
+      }
     }
 
     // 3. Record Return Note

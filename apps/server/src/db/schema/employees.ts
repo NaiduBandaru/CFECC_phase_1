@@ -10,7 +10,7 @@ export const departments = pgTable('departments', {
 
 export const designations = pgTable('designations', {
   id: serial('id').primaryKey(),
-  departmentId: integer('department_id').notNull().references(() => departments.id),
+  departmentId: integer('department_id').references(() => departments.id).notNull(),
   title: text('title').notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -49,6 +49,7 @@ export const employees = pgTable('employees', {
   miscDeductions: numeric('misc_deductions', { precision: 12, scale: 2 }).default('0.00').notNull(),
   additionalShares: numeric('additional_shares', { precision: 12, scale: 2 }).default('0.00').notNull(),
   couponAmount: numeric('coupon_amount', { precision: 12, scale: 2 }).default('0.00').notNull(),
+  couponWalletBalance: numeric('coupon_wallet_balance', { precision: 12, scale: 2 }).default('0.00').notNull(),
   directReceiptPayments: numeric('direct_receipt_payments', { precision: 12, scale: 2 }).default('0.00').notNull(),
   currentMonthBills: numeric('current_month_bills', { precision: 12, scale: 2 }).default('0.00').notNull(),
 
@@ -106,5 +107,18 @@ export const employeeDocuments = pgTable('employee_documents', {
   fileSize: integer('file_size'),
   mimeType: text('mime_type'),
   uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+});
+
+export const couponWalletTransactions = pgTable('coupon_wallet_transactions', {
+  id: serial('id').primaryKey(),
+  employeeId: integer('employee_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+  transactionType: text('transaction_type').notNull(), // 'REDEEM_LOAD', 'POS_PURCHASE', 'POS_RETURN', 'ADJUSTMENT'
+  amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+  balanceAfter: numeric('balance_after', { precision: 12, scale: 2 }).notNull(),
+  couponCode: text('coupon_code'),
+  referenceId: text('reference_id'),
+  remarks: text('remarks'),
+  createdBy: integer('created_by'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

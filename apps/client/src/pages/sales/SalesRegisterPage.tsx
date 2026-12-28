@@ -227,9 +227,15 @@ export const SalesRegisterPage: React.FC = () => {
     }).join('');
 
     const taxVal = parseFloat(sale.tax_amount || sale.totalTax || 0).toFixed(2);
-    const basicPriceVal = Math.max(0, parseFloat(sale.total_amount || 0) - parseFloat(taxVal)).toFixed(2);
+    const basicPriceVal = (
+      sale.subtotal !== undefined && sale.subtotal !== null
+        ? parseFloat(sale.subtotal)
+        : Math.max(0, parseFloat(sale.total_amount || 0) - parseFloat(taxVal))
+    ).toFixed(2);
     const discountVal = parseFloat(sale.discount_amount || 0);
+    const walletVal = parseFloat(sale.wallet_used || 0);
     const totalVal = parseFloat(sale.total_amount || 0).toFixed(2);
+    const netDueAfterWalletVal = Math.max(0, parseFloat(totalVal) - walletVal).toFixed(2);
     const isCredit = sale.payment_mode === 'EMPLOYEE_CREDIT';
     const nowTime = new Date(sale.created_at || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
 
@@ -299,9 +305,10 @@ export const SalesRegisterPage: React.FC = () => {
           <div class="dashed-top dashed-bottom py-1 my-1" style="font-size: 9.5px;">
             <div class="flex-row"><span>TOTAL (CGST+SGST + BASIC):</span><span>₹${taxVal} + ₹${basicPriceVal}</span></div>
             ${discountVal > 0 ? `<div class="flex-row font-bold"><span>Meal Coupon/Disc:</span><span>-₹${discountVal.toFixed(2)}</span></div>` : ''}
+            ${walletVal > 0 ? `<div class="flex-row font-bold"><span>Coupon Wallet Used:</span><span>-₹${walletVal.toFixed(2)}</span></div>` : ''}
             <div class="flex-row font-bold" style="font-size: 11.5px; margin-top: 3px;">
-              <span>NET TOTAL:</span>
-              <span>₹${totalVal}</span>
+              <span>${walletVal > 0 ? 'NET CREDIT/DUE:' : 'NET TOTAL:'}</span>
+              <span>₹${walletVal > 0 ? netDueAfterWalletVal : totalVal}</span>
             </div>
           </div>
           <div style="font-size: 8.5px; margin-top: 4px;">
@@ -1055,28 +1062,31 @@ export const SalesRegisterPage: React.FC = () => {
               </div>
 
               {/* Employee Store Credit Ledger Box */}
-              {selectedSale.payment_mode === 'EMPLOYEE_CREDIT' && selectedSale.employee_code && (
-                <div className="bg-blue-50/70 p-3 rounded-lg border border-blue-200/70 grid grid-cols-3 gap-2 text-center text-xs">
-                  <div>
-                    <span className="text-[10px] text-primary uppercase font-bold block">Previous Outstanding</span>
-                    <span className="font-mono font-bold text-navy-800">
-                      {formatCurrency(parseFloat(selectedSale.current_outstanding || '0') - parseFloat(selectedSale.total_amount || '0'))}
-                    </span>
+              {selectedSale.payment_mode === 'EMPLOYEE_CREDIT' && selectedSale.employee_code && (() => {
+                const creditCharged = Math.max(0, parseFloat(selectedSale.total_amount || '0') - parseFloat(selectedSale.wallet_used || '0'));
+                return (
+                  <div className="bg-blue-50/70 p-3 rounded-lg border border-blue-200/70 grid grid-cols-3 gap-2 text-center text-xs">
+                    <div>
+                      <span className="text-[10px] text-primary uppercase font-bold block">Previous Outstanding</span>
+                      <span className="font-mono font-bold text-navy-800">
+                        {formatCurrency(parseFloat(selectedSale.current_outstanding || '0') - creditCharged)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-primary uppercase font-bold block">Current Bill (Credit)</span>
+                      <span className="font-mono font-bold text-primary">
+                        +{formatCurrency(creditCharged)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-primary uppercase font-bold block">Updated Store Balance</span>
+                      <span className="font-mono font-bold text-rose-600">
+                        {formatCurrency(selectedSale.current_outstanding)}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] text-primary uppercase font-bold block">Current Bill Amount</span>
-                    <span className="font-mono font-bold text-primary">
-                      +{formatCurrency(selectedSale.total_amount)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-primary uppercase font-bold block">Updated Store Balance</span>
-                    <span className="font-mono font-bold text-rose-600">
-                      {formatCurrency(selectedSale.current_outstanding)}
-                    </span>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Line Items Table */}
               <table className="w-full text-left text-xs border-collapse">
@@ -1124,8 +1134,12 @@ export const SalesRegisterPage: React.FC = () => {
               {/* Bill Totals Summary */}
               <div className="pt-3 border-t border-borderLine space-y-1 text-right text-xs">
                 <div className="flex justify-between text-textSecondary">
-                  <span>Subtotal Amount:</span>
+                  <span>Basic Price (Excl. GST):</span>
                   <span className="font-mono tabular-nums">{formatCurrency(selectedSale.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-textSecondary">
+                  <span>GST Output Tax (Incl.):</span>
+                  <span className="font-mono tabular-nums">{formatCurrency(selectedSale.tax_amount)}</span>
                 </div>
                 {parseFloat(selectedSale.discount_amount || '0') > 0 && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
@@ -1137,13 +1151,17 @@ export const SalesRegisterPage: React.FC = () => {
                     <span className="font-mono tabular-nums">-{formatCurrency(selectedSale.discount_amount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-textSecondary">
-                  <span>GST Output Tax:</span>
-                  <span className="font-mono tabular-nums">{formatCurrency(selectedSale.tax_amount)}</span>
-                </div>
+                {parseFloat(selectedSale.wallet_used || '0') > 0 && (
+                  <div className="flex justify-between text-amber-800 font-semibold">
+                    <span>Coupon Wallet Used:</span>
+                    <span className="font-mono tabular-nums">-{formatCurrency(selectedSale.wallet_used)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-bold text-navy-800 text-sm pt-2 border-t border-borderLine">
-                  <span>Grand Total (Net Payable):</span>
-                  <span className="font-mono tabular-nums text-primary font-bold">{formatCurrency(selectedSale.total_amount)}</span>
+                  <span>{parseFloat(selectedSale.wallet_used || '0') > 0 ? 'Net Due (After Wallet):' : 'Grand Total (Net Payable):'}</span>
+                  <span className="font-mono tabular-nums text-primary font-bold">
+                    {formatCurrency(Math.max(0, parseFloat(selectedSale.total_amount || '0') - parseFloat(selectedSale.wallet_used || '0')))}
+                  </span>
                 </div>
               </div>
 
