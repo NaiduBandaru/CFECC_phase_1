@@ -920,6 +920,110 @@ async function ensureTablesCreated() {
 
     UPDATE items SET category_id = (SELECT id FROM item_categories WHERE code = 'PROVISIONS' LIMIT 1)
     WHERE category_id IS NULL;
+
+    -- Phase 2: Cooperative Double-Entry Accounting & Member Scheme Sub-Ledgers
+    CREATE TABLE IF NOT EXISTS account_heads (
+      id SERIAL PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      account_group TEXT NOT NULL,
+      sub_group TEXT NOT NULL DEFAULT 'OTHER',
+      opening_balance NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+      opening_type TEXT NOT NULL DEFAULT 'DR',
+      is_system BOOLEAN NOT NULL DEFAULT FALSE,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS account_vouchers (
+      id SERIAL PRIMARY KEY,
+      voucher_number TEXT NOT NULL UNIQUE,
+      voucher_date DATE NOT NULL,
+      voucher_type TEXT NOT NULL,
+      narration TEXT,
+      party_type TEXT,
+      party_id INTEGER,
+      party_name TEXT,
+      payment_mode TEXT NOT NULL DEFAULT 'CASH',
+      reference_no TEXT,
+      total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+      created_by INTEGER,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_account_vouchers_date ON account_vouchers(voucher_date DESC);
+
+    CREATE TABLE IF NOT EXISTS account_voucher_lines (
+      id SERIAL PRIMARY KEY,
+      voucher_id INTEGER NOT NULL REFERENCES account_vouchers(id) ON DELETE CASCADE,
+      account_head_id INTEGER NOT NULL REFERENCES account_heads(id),
+      debit_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+      credit_amount NUMERIC(14, 2) NOT NULL DEFAULT 0.00,
+      line_narration TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_account_voucher_lines_head ON account_voucher_lines(account_head_id);
+
+    CREATE TABLE IF NOT EXISTS member_scheme_accounts (
+      id SERIAL PRIMARY KEY,
+      employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      scheme_type TEXT NOT NULL,
+      account_no TEXT,
+      principal_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      interest_rate NUMERIC(5, 2) NOT NULL DEFAULT 0.00,
+      monthly_installment NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      current_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      start_date DATE,
+      maturity_date DATE,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      remarks TEXT,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_member_scheme_emp ON member_scheme_accounts(employee_id, scheme_type);
+
+    CREATE TABLE IF NOT EXISTS member_scheme_transactions (
+      id SERIAL PRIMARY KEY,
+      employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      scheme_type TEXT NOT NULL,
+      tx_date DATE NOT NULL,
+      tx_type TEXT NOT NULL,
+      debit_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      credit_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      balance_after NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+      reference_no TEXT,
+      remarks TEXT,
+      created_by INTEGER,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_member_scheme_tx_emp ON member_scheme_transactions(employee_id, scheme_type, tx_date DESC);
+
+    -- Seed Standard Cooperative Chart of Accounts
+    INSERT INTO account_heads (code, name, account_group, sub_group, opening_balance, opening_type, is_system)
+    VALUES
+      ('1001', 'Cash in Hand (Main Counter)', 'ASSET', 'CASH', 0.00, 'DR', TRUE),
+      ('1002', 'Bank Account - SBI Current A/c', 'ASSET', 'BANK', 0.00, 'DR', TRUE),
+      ('1003', 'Bank Account - Co-op / Other Bank', 'ASSET', 'BANK', 0.00, 'DR', TRUE),
+      ('1101', 'Sundry Debtors (Corporate & Contract Jobs)', 'ASSET', 'DEBTORS', 0.00, 'DR', TRUE),
+      ('1102', 'Member Store Credit Receivable', 'ASSET', 'DEBTORS', 0.00, 'DR', TRUE),
+      ('1201', 'Homeneeds Loans Receivable', 'ASSET', 'LOAN', 0.00, 'DR', TRUE),
+      ('1202', 'Vehicle Loans Receivable', 'ASSET', 'LOAN', 0.00, 'DR', TRUE),
+      ('1301', 'Closing Stock Inventory', 'ASSET', 'STOCK', 0.00, 'DR', TRUE),
+      ('2001', 'Member Share Capital A/c', 'LIABILITY', 'CAPITAL', 0.00, 'CR', TRUE),
+      ('2002', 'Member Thrift Deposit A/c', 'LIABILITY', 'DEPOSIT', 0.00, 'CR', TRUE),
+      ('2003', 'Member Additional Thrift A/c', 'LIABILITY', 'DEPOSIT', 0.00, 'CR', TRUE),
+      ('2004', 'Member Fixed Deposits A/c', 'LIABILITY', 'DEPOSIT', 0.00, 'CR', TRUE),
+      ('2005', 'Homeneeds Loan 10% Deposit A/c', 'LIABILITY', 'DEPOSIT', 0.00, 'CR', TRUE),
+      ('2006', 'Vehicle Loan 10% Deposit A/c', 'LIABILITY', 'DEPOSIT', 0.00, 'CR', TRUE),
+      ('2101', 'Sundry Creditors (Vendors)', 'LIABILITY', 'CREDITORS', 0.00, 'CR', TRUE),
+      ('3001', 'Store Retail & Credit Sales', 'INCOME', 'SALES', 0.00, 'CR', TRUE),
+      ('3002', 'Interest & Misc Store Income', 'INCOME', 'OTHER', 0.00, 'CR', TRUE),
+      ('4001', 'Store Goods Purchases A/c', 'EXPENSE', 'PURCHASE', 0.00, 'DR', TRUE),
+      ('5001', 'Establishment - Staff Salaries & Wages', 'EXPENSE', 'ESTABLISHMENT', 0.00, 'DR', TRUE),
+      ('5002', 'Establishment - Electricity & Water', 'EXPENSE', 'ESTABLISHMENT', 0.00, 'DR', TRUE),
+      ('5003', 'Establishment - Rent, Rates & Taxes', 'EXPENSE', 'ESTABLISHMENT', 0.00, 'DR', TRUE),
+      ('5004', 'Establishment - Printing & Stationery', 'EXPENSE', 'ESTABLISHMENT', 0.00, 'DR', TRUE),
+      ('5005', 'Establishment - Hamal & Freight Charges', 'EXPENSE', 'ESTABLISHMENT', 0.00, 'DR', TRUE),
+      ('5006', 'Establishment - Repairs, Audit & Misc', 'EXPENSE', 'ESTABLISHMENT', 0.00, 'DR', TRUE)
+    ON CONFLICT (code) DO NOTHING;
   `;
 
   await executeScript(ddl);

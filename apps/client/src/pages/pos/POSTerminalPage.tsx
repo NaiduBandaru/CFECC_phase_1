@@ -1327,45 +1327,83 @@ export const POSTerminalPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Ergonomic Stepper */}
-                  <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updateQuantity(item.itemId, -1);
-                      }}
-                      className="w-6 h-6 flex items-center justify-center rounded bg-white hover:bg-slate-200 text-slate-700 shadow-2xs transition-colors active:scale-95"
-                      title="Decrease quantity"
-                    >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <input
-                      type="number"
-                      step="0.001"
-                      min="0.001"
-                      value={item.quantity}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        if (!Number.isNaN(val) && val > 0) {
-                          setItemQuantity(item.itemId, val);
-                        }
-                      }}
-                      className="font-bold font-mono tabular-nums w-14 text-center text-navy-900 text-xs bg-white border border-slate-200 rounded py-0.5 focus:outline-none focus:border-primary"
-                      title="Enter quantity or weight (e.g. 0.250, 0.500, 1.500)"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updateQuantity(item.itemId, 1);
-                      }}
-                      className="w-6 h-6 flex items-center justify-center rounded bg-white hover:bg-slate-200 text-slate-700 shadow-2xs transition-colors active:scale-95"
-                      title="Increase quantity"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
+                  {/* Ergonomic Stepper + Weight Preset Dropdown */}
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateQuantity(item.itemId, -1);
+                        }}
+                        className="w-6 h-6 flex items-center justify-center rounded bg-white hover:bg-slate-200 text-slate-700 shadow-2xs transition-colors active:scale-95"
+                        title="Decrease quantity"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0.001"
+                        value={item.quantity}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!Number.isNaN(val) && val > 0) {
+                            setItemQuantity(item.itemId, val);
+                          }
+                        }}
+                        className="font-bold font-mono tabular-nums w-14 text-center text-navy-900 text-xs bg-white border border-slate-200 rounded py-0.5 focus:outline-none focus:border-primary"
+                        title="Enter quantity or weight (e.g. 0.250, 0.500, 1.500)"
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateQuantity(item.itemId, 1);
+                        }}
+                        className="w-6 h-6 flex items-center justify-center rounded bg-white hover:bg-slate-200 text-slate-700 shadow-2xs transition-colors active:scale-95"
+                        title="Increase quantity"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                    {(() => {
+                      const u = (item.unitCode || '').toUpperCase();
+                      const n = (item.name || '').toUpperCase();
+                      const isFixedSmallOrBag =
+                        /\b\d+\s*(G|GM|GMS|ML|LTR|L)\b/.test(n) || /\b(5|10|20|25|26|50)\s*KG\b/.test(n);
+                      const isWeightItem =
+                        u === 'KG' ||
+                        u === 'KGS' ||
+                        (!isFixedSmallOrBag &&
+                          /\b1\s*KG\b|\b1KG\b|\bLOOSE\b|\bDALL?\b|\bRICE\b|\bGROUNDNUT|\bCHIL+I|\bCHILLY|\bCHNNA|\bCHANA|\bJAGER+Y|\bJAGGER+Y|\bTAMARIND|\bSUGAR\b|\bBESAN\b|\bRAVA\b|\bATTA\b|\bMAIDA\b|\bPOHA\b|\bJEERA\b|\bPEPPER\b|\bMOONG\b|\bURAD\b|\bTOOR\b|\bMASOOR\b/.test(
+                            n
+                          ));
+                      if (!isWeightItem) return null;
+                      return (
+                        <select
+                          value={[1, 0.75, 0.5, 0.25, 0.1].includes(item.quantity) ? String(item.quantity) : 'custom'}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            if (e.target.value !== 'custom') {
+                              setItemQuantity(item.itemId, parseFloat(e.target.value));
+                            }
+                          }}
+                          className="text-[10px] font-semibold bg-white border border-slate-200 rounded px-1.5 py-0.5 text-slate-600 focus:outline-none focus:border-primary"
+                          title="Quick weight preset (1kg / 500gm / 250gm)"
+                        >
+                          <option value="1">1 kg</option>
+                          <option value="0.75">750 gm (0.750)</option>
+                          <option value="0.5">500 gm (0.500)</option>
+                          <option value="0.25">250 gm (0.250)</option>
+                          <option value="0.1">100 gm (0.100)</option>
+                          {![1, 0.75, 0.5, 0.25, 0.1].includes(item.quantity) && (
+                            <option value="custom">Custom ({item.quantity})</option>
+                          )}
+                        </select>
+                      );
+                    })()}
                   </div>
 
                   {/* Line Total & Remove Button */}

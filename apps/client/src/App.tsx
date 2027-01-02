@@ -16,6 +16,7 @@ import { PurchaseInvoicesPage } from './pages/purchasing/PurchaseInvoicesPage.js
 import { BillingPage } from './pages/billing/BillingPage.js';
 import { PayrollPage } from './pages/payroll/PayrollPage.js';
 import { ReportsPage } from './pages/reports/ReportsPage.js';
+import { AccountsPage } from './pages/accounting/AccountsPage.js';
 import { SettingsPage } from './pages/settings/SettingsPage.js';
 
 // Protected Route Guard
@@ -213,6 +214,14 @@ export function App() {
               element={
                 <RoleRoute allowedRoles={['SUPER_ADMIN', 'STORE_MANAGER', 'ACCOUNTS_OFFICER']}>
                   <ReportsPage />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="accounts"
+              element={
+                <RoleRoute allowedRoles={['SUPER_ADMIN', 'ACCOUNTS_OFFICER', 'STORE_MANAGER', 'HR_PAYROLL']}>
+                  <AccountsPage />
                 </RoleRoute>
               }
             />

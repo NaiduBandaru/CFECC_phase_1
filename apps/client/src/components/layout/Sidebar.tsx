@@ -90,6 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
       group: 'MEMBERS & ACCOUNTS',
       items: [
         { name: 'Members Directory', path: '/employees', icon: Users, roles: ['SUPER_ADMIN', 'HR_PAYROLL', 'ACCOUNTS_OFFICER'] },
+        { name: 'Stores Accounts', path: '/accounts', icon: Banknote, roles: ['SUPER_ADMIN', 'ACCOUNTS_OFFICER', 'STORE_MANAGER', 'HR_PAYROLL'] },
       ],
     },
     {
