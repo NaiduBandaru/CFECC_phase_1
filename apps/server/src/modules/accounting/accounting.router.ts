@@ -50,6 +50,7 @@ accountingRouter.post('/heads', authenticateToken, requireRole('SUPER_ADMIN', 'H
 accountingRouter.put('/heads/:id', authenticateToken, requireRole('SUPER_ADMIN', 'HR_PAYROLL', 'STORE_MANAGER'), async (req: Request, res: Response, next) => {
   try {
     const headId = parseInt(req.params.id as string, 10);
+    if (Number.isNaN(headId)) return res.status(400).json({ success: false, message: 'Invalid account head ID.' });
     const { name, openingBalance, openingType, subGroup } = req.body;
     const upd = await executeRawSql(`
       UPDATE account_heads SET
@@ -97,6 +98,7 @@ accountingRouter.get('/vouchers', authenticateToken, async (req: Request, res: R
 accountingRouter.get('/vouchers/:id', authenticateToken, async (req: Request, res: Response, next) => {
   try {
     const id = parseInt(req.params.id as string, 10);
+    if (Number.isNaN(id)) return res.status(400).json({ success: false, message: 'Invalid voucher ID.' });
     const vRes = await executeRawSql(`SELECT * FROM account_vouchers WHERE id = ${id}`);
     if (!vRes.rows.length) return res.status(404).json({ success: false, message: 'Voucher not found.' });
     const lRes = await executeRawSql(`
@@ -470,6 +472,7 @@ accountingRouter.get('/financial-statements', authenticateToken, async (req: Req
 accountingRouter.get('/member-schemes/:employeeId', authenticateToken, async (req: Request, res: Response, next) => {
   try {
     const employeeId = parseInt(req.params.employeeId as string, 10);
+    if (Number.isNaN(employeeId)) return res.status(400).json({ success: false, message: 'Invalid member ID.' });
     const empRes = await executeRawSql(`
       SELECT id, employee_code, cs_no, first_name, last_name, category,
              share_capital, cum_thrift, thrift_deposit, additional_shares,
@@ -514,6 +517,7 @@ accountingRouter.get('/member-schemes/:employeeId', authenticateToken, async (re
 accountingRouter.post('/member-schemes/:employeeId/transaction', authenticateToken, requireRole('SUPER_ADMIN', 'HR_PAYROLL', 'STORE_MANAGER'), async (req: Request, res: Response, next) => {
   try {
     const employeeId = parseInt(req.params.employeeId as string, 10);
+    if (Number.isNaN(employeeId)) return res.status(400).json({ success: false, message: 'Invalid member ID.' });
     const {
       schemeType,
       txType = 'DEPOSIT',

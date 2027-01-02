@@ -190,6 +190,10 @@ export const AccountsPage: React.FC = () => {
       setVoucherError('Select Debit Head, Credit Head, and enter a valid amount.');
       return;
     }
+    if (voucherForm.debitHeadId === voucherForm.creditHeadId) {
+      setVoucherError('Debit Head and Credit Head cannot be the same account.');
+      return;
+    }
     try {
       const res = await api.post('/accounting/vouchers', {
         voucherDate: voucherForm.voucherDate,
@@ -289,10 +293,14 @@ export const AccountsPage: React.FC = () => {
   const handlePostSchemeTx = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMemberId) return;
-    const res = await api.post(`/accounting/member-schemes/${selectedMemberId}/transaction`, schemeTxForm);
-    if (res.data.success) {
-      setSchemeTxForm({ ...schemeTxForm, amount: '', referenceNo: '', remarks: '' });
-      fetchMemberScheme(selectedMemberId);
+    try {
+      const res = await api.post(`/accounting/member-schemes/${selectedMemberId}/transaction`, schemeTxForm);
+      if (res.data.success) {
+        setSchemeTxForm({ ...schemeTxForm, amount: '', referenceNo: '', remarks: '' });
+        fetchMemberScheme(selectedMemberId);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to post scheme transaction');
     }
   };
 
@@ -1005,10 +1013,14 @@ export const AccountsPage: React.FC = () => {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!selectedHeadId) return;
-            await api.put(`/accounting/heads/${selectedHeadId}`, editOpeningForm);
-            setIsEditOpeningOpen(false);
-            fetchHeads();
-            fetchGeneralLedger(selectedHeadId);
+            try {
+              await api.put(`/accounting/heads/${selectedHeadId}`, editOpeningForm);
+              setIsEditOpeningOpen(false);
+              fetchHeads();
+              fetchGeneralLedger(selectedHeadId);
+            } catch (err: any) {
+              alert(err.response?.data?.message || 'Failed to update opening balance');
+            }
           }}
           className="space-y-3 text-xs"
         >
